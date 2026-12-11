@@ -1,0 +1,123 @@
+import { expect, test } from "@playwright/test";
+import type { RepositoryAnalysis } from "../types";
+
+function fixture(repository: string): RepositoryAnalysis {
+  const now = new Date();
+  const months = Array.from({ length: 12 }, (_, index) => {
+    const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11 + index, 1));
+    return month.toISOString().slice(0, 7);
+  });
+  return {
+    repository: {
+      id: repository === "facebook/react" ? 1 : 2,
+      name: repository.split("/")[1],
+      full_name: repository,
+      html_url: `https://github.com/${repository}`,
+      description: "A public project for deterministic browser testing.",
+      stargazers_count: 12000,
+      forks_count: 800,
+      watchers_count: 300,
+      open_issues_count: 14,
+      language: "TypeScript",
+      license: { name: "MIT License", spdx_id: "MIT" },
+      created_at: "2018-01-01T00:00:00Z",
+      updated_at: now.toISOString(),
+      default_branch: "main",
+      owner: { login: repository.split("/")[0], avatar_url: "https://avatars.githubusercontent.com/u/1?v=4", html_url: `https://github.com/${repository.split("/")[0]}` },
+    },
+    activity: {
+      weekly: Array.from({ length: 52 }, (_, index) => ({ week: Math.floor(now.getTime() / 1000) - (51 - index) * 604800, total: index + 1, days: [1, 2, 1, 0, 0, 2, 1] })),
+      participation: { owner: [1, 2], all: [3, 5] },
+      contributorActivity: months.map((month, index) => ({ month, active: index + 1, new: index ? 1 : 2 })),
+      coverage: "complete",
+    },
+    issues: {
+      sampled: 8, open: 5, closed: 3, unanswered: 2,
+      averageFirstResponseHours: 9, medianFirstResponseHours: 4,
+      averageClosingDays: 2.4, medianClosingDays: 1.8, responses: 5,
+      trend: months.map((month, index) => ({ month, created: index + 1, resolved: index })),
+      coverage: "sampled",
+    },
+    pulls: {
+      sampled: 6, open: 2, closed: 4, merged: 3,
+      trend: months.map((month, index) => ({ month, created: index + 2, resolved: index + 1 })),
+      coverage: "sampled",
+    },
+    contributors: {
+      totalSampled: 3,
+      top: [{ login: "contributor", avatar_url: "https://avatars.githubusercontent.com/u/2?v=4", html_url: "https://github.com/contributor", contributions: 80 }],
+      coverage: "top-100",
+    },
+    releases: {
+      items: [{ id: 1, name: "v1.0.0", tag_name: "v1.0.0", html_url: `https://github.com/${repository}/releases`, published_at: now.toISOString(), draft: false, prerelease: false }],
+      totalSampled: 1,
+      latest: { id: 1, name: "v1.0.0", tag_name: "v1.0.0", html_url: `https://github.com/${repository}/releases`, published_at: now.toISOString(), draft: false, prerelease: false },
+      monthly: months.map((month, index) => ({ month, count: index === 11 ? 1 : 0 })),
+      coverage: "sampled",
+    },
+    analyzedAt: now.toISOString(),
+    cache: { source: "fresh", expiresAt: new Date(now.getTime() + 1800_000).toISOString() },
+  };
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/analyze/**", async (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    const repository = decodeURIComponent(pathname.replace("/api/analyze/", ""));
+    if (repository === "org/failure") {
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "GitHub is temporarily unavailable." }) });
+      return;
+    }
+    if (repository === "org/missing") {
+      await route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "Repository not found or it is not publicly accessible." }) });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(fixture(repository)) });
+  });
+});
+
+test("opens dashboard, switches reporting period, and views repository analytics", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Project overview" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "facebook/react" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Health score" })).toBeVisible();
+  await page.getByRole("button", { name: "26W" }).click();
+  await expect(page.getByRole("button", { name: "26W" })).toHaveClass(/selected/);
+  await page.getByRole("group", { name: "Activity chart" }).getByRole("button", { name: "Issues" }).click();
+  await expect(page.getByRole("heading", { name: "Issue flow" })).toBeVisible();
+  await expect(page.getByText("Created · sample")).toBeVisible();
+});
+
+test("compares repositories and handles invalid input and GitHub API failures", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "facebook/react" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Repository to compare" }).fill("vercel/next.js");
+  await page.getByRole("button", { name: "Add repository" }).click();
+  await expect(page.getByRole("cell", { name: "vercel/next.js" })).toBeVisible();
+
+  await page.getByRole("textbox", { name: "GitHub repository" }).fill("not a repository");
+  await page.getByRole("button", { name: /Analyze/ }).click();
+  await expect(page.locator(".error-banner")).toContainText("owner/name");
+
+  await page.getByRole("textbox", { name: "GitHub repository" }).fill("org/failure");
+  await page.getByRole("button", { name: /Analyze/ }).click();
+  await expect(page.locator(".error-banner")).toContainText("GitHub is temporarily unavailable.");
+});
+
+test("displays not-found errors for inaccessible repositories", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "facebook/react" })).toBeVisible();
+  await page.getByRole("textbox", { name: "GitHub repository" }).fill("org/missing");
+  await page.getByRole("button", { name: /Analyze/ }).click();
+  await expect(page.locator(".error-banner")).toContainText("Repository not found");
+});
+
+test("supports the compact mobile navigation and dashboard layout", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "facebook/react" })).toBeVisible();
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await expect(page.getByRole("button", { name: "Compare" })).toBeVisible();
+  await page.getByRole("button", { name: "Close menu" }).click();
+  await expect(page.getByRole("textbox", { name: "GitHub repository" })).toBeVisible();
+});

@@ -1,0 +1,107 @@
+export interface RepositoryMetadata {
+  id: number;
+  name: string;
+  full_name: string;
+  html_url: string;
+  description: string | null;
+  stargazers_count: number;
+  forks_count: number;
+  watchers_count: number;
+  open_issues_count: number;
+  language: string | null;
+  license: { name: string; spdx_id: string | null } | null;
+  created_at: string;
+  updated_at: string;
+  default_branch: string;
+  owner: { login: string; avatar_url: string; html_url: string };
+}
+
+export interface WeeklyActivity {
+  week: number;
+  total: number;
+  days: number[];
+}
+
+export interface MonthlyTrend {
+  month: string;
+  created: number;
+  resolved: number;
+}
+
+export interface ContributorActivity {
+  month: string;
+  active: number;
+  new: number;
+}
+
+export interface Contributor {
+  login: string;
+  avatar_url: string;
+  html_url: string;
+  contributions: number;
+}
+
+export interface Release {
+  id: number;
+  name: string | null;
+  tag_name: string;
+  html_url: string;
+  published_at: string | null;
+  draft: boolean;
+  prerelease: boolean;
+}
+
+export interface RepositoryAnalysis {
+  repository: RepositoryMetadata;
+  activity: {
+    weekly: WeeklyActivity[];
+    participation: { owner: number[]; all: number[] } | null;
+    contributorActivity: ContributorActivity[];
+    coverage: "complete" | "partial" | "unavailable";
+  };
+  issues: {
+    sampled: number;
+    open: number;
+    closed: number;
+    unanswered: number;
+    averageFirstResponseHours: number | null;
+    medianFirstResponseHours: number | null;
+    averageClosingDays: number | null;
+    medianClosingDays: number | null;
+    responses: number;
+    trend: MonthlyTrend[];
+    coverage: "sampled" | "unavailable";
+  };
+  pulls: {
+    sampled: number;
+    open: number;
+    closed: number;
+    merged: number;
+    trend: MonthlyTrend[];
+    coverage: "sampled" | "unavailable";
+  };
+  contributors: { totalSampled: number; top: Contributor[]; coverage: "top-100" | "unavailable" };
+  releases: {
+    items: Release[];
+    totalSampled: number;
+    latest: Release | null;
+    monthly: { month: string; count: number }[];
+    coverage: "sampled" | "unavailable";
+  };
+  analyzedAt: string;
+  cache: { source: "fresh" | "memory" | "mongo"; expiresAt: string };
+}
+
+export interface MetricScore {
+  key: string;
+  label: string;
+  score: number | null;
+  weight: number;
+  explanation: string;
+}
+
+export interface HealthScore {
+  score: number | null;
+  confidence: number;
+  metrics: MetricScore[];
+}
