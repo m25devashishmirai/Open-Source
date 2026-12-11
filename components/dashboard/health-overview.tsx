@@ -1,6 +1,7 @@
 "use client";
 
-import { CircleHelp, Clock3, GitCommitHorizontal, ShieldCheck, Users } from "lucide-react";
+import { Check, CircleHelp, Clock3, Copy, GitCommitHorizontal, ShieldCheck, Users } from "lucide-react";
+import { useState } from "react";
 import type { HealthScore, RepositoryAnalysis } from "@/types";
 import { formatDuration, formatNumber } from "./formatters";
 
@@ -22,7 +23,29 @@ export function ScoreLabel({ score }: { score: number | null }) {
   return <span className={`score-pill ${kind}`}>{score}/100</span>;
 }
 
-export function HealthOverview({ health }: { health: HealthScore }) {
+export function HealthOverview({
+  health,
+  repositoryName,
+}: {
+  health: HealthScore;
+  repositoryName: string;
+}) {
+  const [badgeCopied, setBadgeCopied] = useState(false);
+
+  async function copyReadmeBadge() {
+    const origin = window.location.origin;
+    const badgeUrl = `${origin}/api/badge/${repositoryName}`;
+    const reportUrl = `${origin}/?repo=${encodeURIComponent(repositoryName)}`;
+    const markdown = `[![Pulse Health](${badgeUrl})](${reportUrl})`;
+    try {
+      await navigator.clipboard.writeText(markdown);
+      setBadgeCopied(true);
+      window.setTimeout(() => setBadgeCopied(false), 2500);
+    } catch {
+      setBadgeCopied(false);
+    }
+  }
+
   return (
     <section className="health-overview">
       <div className="health-main">
@@ -31,9 +54,20 @@ export function HealthOverview({ health }: { health: HealthScore }) {
             <div className="eyebrow">PROJECT HEALTH</div>
             <h2>Health score</h2>
           </div>
-          <span className="heuristic-label">
-            <ShieldCheck size={14} /> Analytical heuristic
-          </span>
+          <div className="health-header-actions">
+            <button
+              type="button"
+              className="copy-report-button"
+              onClick={() => void copyReadmeBadge()}
+              title="Copy Markdown badge for your README.md"
+            >
+              {badgeCopied ? <Check size={13} /> : <Copy size={13} />}
+              {badgeCopied ? "Badge copied" : "Copy README badge"}
+            </button>
+            <span className="heuristic-label">
+              <ShieldCheck size={14} /> Analytical heuristic
+            </span>
+          </div>
         </div>
         <div className="health-content">
           <HealthRing health={health} />

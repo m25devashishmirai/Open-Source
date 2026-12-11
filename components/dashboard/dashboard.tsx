@@ -216,7 +216,7 @@ export default function Dashboard() {
                 </div>
               )}
 
-              <HealthOverview health={health} />
+              <HealthOverview health={health} repositoryName={analysis.repository.full_name} />
               <KpiGrid analysis={analysis} />
               <ActivityPanel analysis={analysis} period={period} onChangePeriod={changePeriod} />
 
