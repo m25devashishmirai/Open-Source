@@ -19,7 +19,6 @@ type GitHubIssue = {
   pull_request?: { url: string };
 };
 type GitHubComment = {
-  issue_url: string;
   created_at: string;
   user: { login: string; type?: string } | null;
 };
@@ -71,11 +70,78 @@ function trendFor<T>(
   return [...counts.values()];
 }
 
+const ISSUE_RESPONSE_SAMPLE_SIZE = 10;
+const ISSUE_COMMENT_PAGE_SIZE = 100;
+const ISSUE_COMMENT_MAX_PAGES = 1;
+const ISSUE_COMMENT_CONCURRENCY = 4;
+
+type IssueResponseOutcome =
+  | { kind: "replied"; hours: number }
+  | { kind: "no-reply" }
+  | { kind: "incomplete" };
+
+async function firstHumanIssueResponse(
+  repository: string,
+  issue: GitHubIssue,
+): Promise<IssueResponseOutcome> {
+  const author = issue.user?.login?.toLowerCase();
+  for (let page = 1; page <= ISSUE_COMMENT_MAX_PAGES; page += 1) {
+    let comments: GitHubComment[];
+    try {
+      comments = await githubRequest<GitHubComment[]>(
+        safePath(
+          repository,
+          `/issues/${issue.number}/comments?sort=created&direction=asc&per_page=${ISSUE_COMMENT_PAGE_SIZE}&page=${page}`,
+        ),
+      );
+    } catch {
+      return { kind: "incomplete" };
+    }
+
+    for (const comment of comments) {
+      const login = comment.user?.login ?? "";
+      if (
+        !login ||
+        comment.user?.type === "Bot" ||
+        login.toLowerCase().endsWith("[bot]") ||
+        login.toLowerCase() === author
+      ) {
+        continue;
+      }
+      const hours = hoursBetween(issue.created_at, comment.created_at);
+      return hours === null ? { kind: "incomplete" } : { kind: "replied", hours };
+    }
+
+    if (comments.length < ISSUE_COMMENT_PAGE_SIZE) return { kind: "no-reply" };
+  }
+  return { kind: "incomplete" };
+}
+
+async function sampleIssueResponses(
+  repository: string,
+  issues: GitHubIssue[],
+): Promise<IssueResponseOutcome[]> {
+  const sample = issues.slice(0, ISSUE_RESPONSE_SAMPLE_SIZE);
+  const outcomes = new Array<IssueResponseOutcome>(sample.length);
+  let nextIndex = 0;
+  const workers = Array.from(
+    { length: Math.min(ISSUE_COMMENT_CONCURRENCY, sample.length) },
+    async () => {
+      while (nextIndex < sample.length) {
+        const index = nextIndex++;
+        outcomes[index] = await firstHumanIssueResponse(repository, sample[index]);
+      }
+    },
+  );
+  await Promise.all(workers);
+  return outcomes;
+}
+
 export async function analyzeRepository(
   repository: string,
   cachedMetadata?: RepositoryMetadata,
 ): Promise<Omit<RepositoryAnalysis, "cache">> {
-  const [metadata, weekly, participation, contributors, releases, issueRows, comments, pulls, commits] =
+  const [metadata, weekly, participation, contributors, releases, issueRows, pulls, commits] =
     await Promise.all([
       cachedMetadata
         ? Promise.resolve(cachedMetadata)
@@ -85,40 +151,29 @@ export async function analyzeRepository(
       optional(() => githubPaginate<GitHubContributor>(safePath(repository, "/contributors"), 1)),
       optional(() => githubPaginate<Release>(safePath(repository, "/releases"), 1)),
       optional(() => githubPaginate<GitHubIssue>(safePath(repository, "/issues?state=all&sort=updated&direction=desc"), 1)),
-      optional(() => githubPaginate<GitHubComment>(safePath(repository, "/issues/comments?sort=created&direction=desc"), 1)),
       optional(() => githubPaginate<GitHubPull>(safePath(repository, "/pulls?state=all&sort=updated&direction=desc"), 1)),
       optional(() => githubPaginate<GitHubCommit>(safePath(repository, "/commits"), 1)),
     ]);
 
   if (!metadata) throw new Error("Repository metadata was unavailable.");
   const issues = (issueRows ?? []).filter((issue) => !issue.pull_request);
-  const commentsByIssue = new Map<string, GitHubComment[]>();
-  for (const comment of comments ?? []) {
-    const account = comment.user?.login ?? "";
-    if (comment.user?.type === "Bot" || account.endsWith("[bot]")) continue;
-    const group = commentsByIssue.get(comment.issue_url) ?? [];
-    group.push(comment);
-    commentsByIssue.set(comment.issue_url, group);
-  }
-  const firstResponses: number[] = [];
+  const responseOutcomes = issueRows
+    ? await sampleIssueResponses(metadata.full_name, issues)
+    : [];
+  const firstResponses = responseOutcomes.flatMap((outcome) =>
+    outcome.kind === "replied" ? [outcome.hours] : [],
+  );
   const closingTimes: number[] = [];
-  let unanswered = 0;
   for (const issue of issues) {
-    const issueUrl = `https://api.github.com/repos/${metadata.full_name}/issues/${issue.number}`;
-    const first = (commentsByIssue.get(issueUrl) ?? [])
-      .filter((comment) => comment.user?.login !== issue.user?.login)
-      .sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
-    if (first) {
-      const hours = hoursBetween(issue.created_at, first.created_at);
-      if (hours !== null) firstResponses.push(hours);
-    } else if (issue.state === "open") {
-      unanswered += 1;
-    }
     if (issue.closed_at) {
       const days = hoursBetween(issue.created_at, issue.closed_at);
       if (days !== null) closingTimes.push(days / 24);
     }
   }
+  const sampledResponseIssues = issues.slice(0, ISSUE_RESPONSE_SAMPLE_SIZE);
+  const unanswered = sampledResponseIssues.filter((issue, index) =>
+    issue.state === "open" && responseOutcomes[index]?.kind === "no-reply",
+  ).length;
   const allReleases = releases ?? [];
   const stable = allReleases.filter((release) => !release.draft && !release.prerelease && release.published_at);
   const pullList = pulls ?? [];
@@ -159,13 +214,20 @@ export async function analyzeRepository(
       open: issues.filter((issue) => issue.state === "open").length,
       closed: issues.filter((issue) => issue.state === "closed").length,
       unanswered,
+      responseOutcomes: {
+        sampled: responseOutcomes.length,
+        replied: responseOutcomes.filter((outcome) => outcome.kind === "replied").length,
+        confirmedNoReply: responseOutcomes.filter((outcome) => outcome.kind === "no-reply").length,
+        incomplete: responseOutcomes.filter((outcome) => outcome.kind === "incomplete").length,
+      },
+      responseSamplingMethod: "issue-specific-v1",
       averageFirstResponseHours: average(firstResponses),
       medianFirstResponseHours: median(firstResponses),
       averageClosingDays: average(closingTimes),
       medianClosingDays: median(closingTimes),
       responses: firstResponses.length,
       trend: issueRows ? trendFor(issues, (issue) => issue.created_at, (issue) => issue.closed_at) : [],
-      coverage: issueRows && comments ? "sampled" : "unavailable",
+      coverage: issueRows ? "sampled" : "unavailable",
     },
     pulls: {
       sampled: pullList.length,

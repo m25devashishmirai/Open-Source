@@ -69,6 +69,13 @@ export interface RepositoryAnalysis {
     averageClosingDays: number | null;
     medianClosingDays: number | null;
     responses: number;
+    responseOutcomes: {
+      sampled: number;
+      replied: number;
+      confirmedNoReply: number;
+      incomplete: number;
+    };
+    responseSamplingMethod: "issue-specific-v1";
     trend: MonthlyTrend[];
     coverage: "sampled" | "unavailable";
   };
@@ -102,6 +109,13 @@ export interface MetricScore {
 
 export interface HealthScore {
   score: number | null;
-  confidence: number;
+  coverage: number;
   metrics: MetricScore[];
+}
+
+export interface HistoricalResponsivenessPoint {
+  capturedAt: string;
+  medianFirstResponseHours: number | null;
+  observedReplies: number | null;
+  methodology: "issue-specific-v1" | "legacy-repository-comments" | "unknown";
 }

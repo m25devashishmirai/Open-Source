@@ -15,6 +15,8 @@ const base: RepositoryAnalysis = {
     sampled: 1, open: 1, closed: 0, unanswered: 0, averageFirstResponseHours: 4,
     medianFirstResponseHours: 4, averageClosingDays: null, medianClosingDays: null,
     responses: 1, trend: [], coverage: "sampled",
+    responseOutcomes: { sampled: 1, replied: 1, confirmedNoReply: 0, incomplete: 0 },
+    responseSamplingMethod: "issue-specific-v1",
   },
   pulls: { sampled: 0, open: 0, closed: 0, merged: 0, trend: [], coverage: "sampled" },
   contributors: { totalSampled: 2, top: [{ login: "a", avatar_url: "", html_url: "", contributions: 3 }], coverage: "top-100" },
@@ -27,7 +29,8 @@ describe("health score", () => {
   it("renormalizes weights for missing metrics rather than scoring them as zero", () => {
     const result = calculateHealth(base);
     expect(result.score).not.toBeNull();
-    expect(result.confidence).toBe(70);
+    expect(result.coverage).toBe(70);
+    expect(result.metrics.find((metric) => metric.key === "releases")?.label).toBe("Release recency");
     expect(result.metrics.find((metric) => metric.key === "resolution")?.score).toBeNull();
     expect(result.metrics.find((metric) => metric.key === "releases")?.score).toBeNull();
   });
@@ -42,6 +45,6 @@ describe("health score", () => {
       repository: { ...base.repository, stargazers_count: 0, forks_count: 0 },
     });
     expect(result.score).toBe(0);
-    expect(result.confidence).toBe(15);
+    expect(result.coverage).toBe(15);
   });
 });

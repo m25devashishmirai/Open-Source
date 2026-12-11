@@ -56,7 +56,7 @@ export function calculateHealth(analysis: RepositoryAnalysis): HealthScore {
     { key: "responsiveness", label: "Issue responsiveness", weight: weights.responsiveness, score: response, explanation: response === null ? "No usable first-response sample is available." : `Median first response: ${analysis.issues.medianFirstResponseHours!.toFixed(1)} hours, from sampled issues.` },
     { key: "resolution", label: "Issue resolution", weight: weights.resolution, score: resolution, explanation: resolution === null ? "No usable issue closing-time sample is available." : `Median issue closing time: ${analysis.issues.medianClosingDays!.toFixed(1)} days, from sampled issues.` },
     { key: "contributors", label: "Contributor activity", weight: weights.contributors, score: contributors, explanation: contributors === null ? "Contributor statistics are unavailable." : `${analysis.contributors.totalSampled} contributors in the API's top-contributors sample.` },
-    { key: "releases", label: "Release consistency", weight: weights.releases, score: releaseScore, explanation: releaseGap === null ? "No published stable release date is available." : `Most recent stable release was ${Math.floor(releaseGap)} days ago.` },
+    { key: "releases", label: "Release recency", weight: weights.releases, score: releaseScore, explanation: releaseGap === null ? "No published stable release date is available." : `Most recent stable release was ${Math.floor(releaseGap)} days ago.` },
     { key: "engagement", label: "Community engagement", weight: weights.engagement, score: engagement, explanation: `Based on ${analysis.repository.stargazers_count.toLocaleString()} stars and ${analysis.repository.forks_count.toLocaleString()} forks.` },
   ];
   const available = metrics.filter((metric) => metric.score !== null);
@@ -65,6 +65,6 @@ export function calculateHealth(analysis: RepositoryAnalysis): HealthScore {
     totalWeight > 0
       ? Math.round(available.reduce((sum, metric) => sum + metric.score! * metric.weight, 0) / totalWeight)
       : null;
-  const confidence = Math.round(totalWeight * 100);
-  return { score, confidence, metrics };
+  const coverage = Math.round(totalWeight * 100);
+  return { score, coverage, metrics };
 }

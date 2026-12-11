@@ -14,14 +14,15 @@ const analysisTtl = configuredTtl(process.env.ANALYTICS_CACHE_TTL, 1800);
 const metadataTtl = configuredTtl(process.env.REPOSITORY_CACHE_TTL, 3600);
 
 export async function getAnalysis(repository: string): Promise<RepositoryAnalysis> {
-  const cached = await getOrSet(`analysis:${repository}`, analysisTtl, async () => {
+  const analysisKey = `analysis:v2:${repository}`;
+  const cached = await getOrSet(analysisKey, analysisTtl, async () => {
     let databaseEnabled = false;
     let source: "fresh" | "mongo" = "fresh";
     try {
       databaseEnabled = Boolean(await connectDatabase());
       if (databaseEnabled) {
         const stored = await AnalyticsCacheModel.findOne({
-          key: `analysis:${repository}`,
+          key: analysisKey,
           expiresAt: { $gt: new Date() },
         }).lean().exec() as { value?: unknown } | null;
         if (stored?.value) {
@@ -48,15 +49,15 @@ export async function getAnalysis(repository: string): Promise<RepositoryAnalysi
             { upsert: true, new: true, setDefaultsOnInsert: true },
           ),
           AnalyticsCacheModel.findOneAndUpdate(
-            { key: `analysis:${repository}` },
-            { key: `analysis:${repository}`, value: analysis, expiresAt: new Date(Date.now() + analysisTtl * 1000) },
+            { key: analysisKey },
+            { key: analysisKey, value: analysis, expiresAt: new Date(Date.now() + analysisTtl * 1000) },
             { upsert: true },
           ),
           RepositorySnapshotModel.create({
             repositoryId: analysis.repository.id,
             capturedAt: new Date(),
             analysis,
-            configurationVersion: "1",
+            configurationVersion: "2",
           }),
           SearchHistoryModel.create({ repository }),
         ]);

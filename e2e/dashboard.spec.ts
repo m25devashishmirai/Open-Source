@@ -35,6 +35,8 @@ function fixture(repository: string): RepositoryAnalysis {
       sampled: 8, open: 5, closed: 3, unanswered: 2,
       averageFirstResponseHours: 9, medianFirstResponseHours: 4,
       averageClosingDays: 2.4, medianClosingDays: 1.8, responses: 5,
+      responseOutcomes: { sampled: 8, replied: 5, confirmedNoReply: 2, incomplete: 1 },
+      responseSamplingMethod: "issue-specific-v1",
       trend: months.map((month, index) => ({ month, created: index + 1, resolved: index })),
       coverage: "sampled",
     },
@@ -60,8 +62,8 @@ function fixture(repository: string): RepositoryAnalysis {
   };
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.route("**/api/analyze/**", async (route) => {
+test.beforeEach(async ({ context }) => {
+  await context.route("**/api/analyze/**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
     const repository = decodeURIComponent(pathname.replace("/api/analyze/", ""));
     if (repository === "org/failure") {
@@ -81,6 +83,10 @@ test("opens dashboard, switches reporting period, and views repository analytics
   await expect(page.getByRole("heading", { name: "Project overview" })).toBeVisible();
   await expect(page.getByRole("link", { name: "facebook/react" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Health score" })).toBeVisible();
+  await expect(page.getByText("Metric coverage", { exact: true })).toBeVisible();
+  await expect(page.getByText("Release recency", { exact: true })).toBeVisible();
+  await expect(page.getByText("No reply observed in sample", { exact: true })).toBeVisible();
+  await expect(page.getByText("Incomplete comment coverage", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "26W" }).click();
   await expect(page.getByRole("button", { name: "26W" })).toHaveClass(/selected/);
   await page.getByRole("group", { name: "Activity chart" }).getByRole("button", { name: "Issues" }).click();
@@ -120,4 +126,28 @@ test("supports the compact mobile navigation and dashboard layout", async ({ pag
   await expect(page.getByRole("button", { name: "Compare" })).toBeVisible();
   await page.getByRole("button", { name: "Close menu" }).click();
   await expect(page.getByRole("textbox", { name: "GitHub repository" })).toBeVisible();
+});
+
+test("restores a comparison and commit period from a copied report URL", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "facebook/react" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Repository to compare" }).fill("vercel/next.js");
+  await page.getByRole("button", { name: "Add repository" }).click();
+  await expect(page.getByRole("cell", { name: "vercel/next.js" })).toBeVisible();
+  await page.getByRole("button", { name: "26W" }).click();
+  await page.getByRole("button", { name: "Copy report link" }).click();
+
+  const reportUrl = await page.evaluate(() => {
+    const params = new URLSearchParams(location.search);
+    return `${location.origin}/?${params}`;
+  });
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "12W" })).toHaveClass(/selected/);
+  await page.goForward();
+  await expect(page.getByRole("button", { name: "26W" })).toHaveClass(/selected/);
+  const freshPage = await context.newPage();
+  await freshPage.goto(reportUrl);
+  await expect(freshPage.getByRole("link", { name: "facebook/react" })).toBeVisible();
+  await expect(freshPage.getByRole("cell", { name: "vercel/next.js" })).toBeVisible();
+  await expect(freshPage.getByRole("button", { name: "26W" })).toHaveClass(/selected/);
 });
