@@ -151,3 +151,21 @@ test("restores a comparison and commit period from a copied report URL", async (
   await expect(freshPage.getByRole("cell", { name: "vercel/next.js" })).toBeVisible();
   await expect(freshPage.getByRole("button", { name: "26W" })).toHaveClass(/selected/);
 });
+
+test("opens command palette via quick search, escapes, and analyzes a repository", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "facebook/react" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Open command palette" }).click();
+  const dialog = page.getByRole("dialog", { name: "Command palette" });
+  await expect(dialog).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole("button", { name: "Open command palette" }).click();
+  await expect(dialog).toBeVisible();
+  await page.getByRole("textbox", { name: "Search commands and repositories" }).fill("vitejs/vite");
+  await page.getByRole("option", { name: /Analyze vitejs\/vite/ }).click();
+  await expect(page.getByRole("link", { name: "vitejs/vite" })).toBeVisible();
+});
