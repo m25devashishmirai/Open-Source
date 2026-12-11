@@ -1,22 +1,26 @@
 "use client";
 
-import { Bell, Menu, Moon, Search, Sun } from "lucide-react";
+import { Bell, KeyRound, Menu, Moon, Search, Sun } from "lucide-react";
 import type { NavItem } from "./formatters";
 
 interface TopbarProps {
   section: NavItem;
   dark: boolean;
+  hasSessionToken: boolean;
   onToggleTheme: () => void;
   onOpenMobileMenu: () => void;
   onOpenCommandPalette: () => void;
+  onOpenTokenModal: () => void;
 }
 
 export function Topbar({
   section,
   dark,
+  hasSessionToken,
   onToggleTheme,
   onOpenMobileMenu,
   onOpenCommandPalette,
+  onOpenTokenModal,
 }: TopbarProps) {
   return (
     <header className="topbar">
@@ -43,6 +47,16 @@ export function Topbar({
           <Search size={13} />
           <span>Quick search</span>
           <kbd>⌘K</kbd>
+        </button>
+        <button
+          type="button"
+          className={`token-trigger ${hasSessionToken ? "active" : ""}`}
+          onClick={onOpenTokenModal}
+          aria-label="Configure session GitHub token"
+          title="Use a session-only GitHub token to bypass anonymous rate limits"
+        >
+          <KeyRound size={12} />
+          <span>{hasSessionToken ? "Session token" : "Add token"}</span>
         </button>
         <span className="status-indicator">
           <i /> GitHub API connected

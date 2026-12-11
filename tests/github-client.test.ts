@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { githubPaginate, githubRequest, GitHubApiError } from "@/lib/github/client";
+import { githubPaginate, githubRequest, GitHubApiError, withGitHubToken } from "@/lib/github/client";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -48,5 +48,18 @@ describe("GitHub REST client", () => {
       status: 404,
       message: "Repository not found or it is not publicly accessible.",
     } satisfies Partial<GitHubApiError>);
+  });
+
+  it("uses request-scoped token inside withGitHubToken without leaking", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await withGitHubToken("ghp_session_test", () => githubRequest("/repos/acme/app"));
+    const scopedHeaders = fetchMock.mock.calls[0][1]?.headers as Record<string, string>;
+    expect(scopedHeaders.Authorization).toBe("Bearer ghp_session_test");
+
+    await githubRequest("/repos/acme/app");
+    const unscopedHeaders = fetchMock.mock.calls[1][1]?.headers as Record<string, string>;
+    expect(unscopedHeaders.Authorization).toBeUndefined();
   });
 });

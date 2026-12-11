@@ -12,18 +12,24 @@ import {
   Star,
 } from "lucide-react";
 import Image from "next/image";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ActivityPanel } from "./activity-panel";
 import { CommandPalette } from "./command-palette";
 import { ComparePanel } from "./compare-panel";
 import { DiagnosticsPanel } from "./diagnostics-panel";
-import { formatDate, formatNumber, type NavItem } from "./formatters";
+import { formatDate, formatNumber, getSessionGitHubToken, type NavItem } from "./formatters";
 import { HealthOverview, KpiGrid } from "./health-overview";
 import { HistoricalResponsivenessPanel, ReleasesPanel } from "./history-and-releases-panels";
 import { ContributorsPanel, IssueHealthPanel } from "./issue-and-contributor-panels";
 import { Sidebar } from "./sidebar";
+import { TokenModal } from "./token-modal";
 import { Topbar } from "./topbar";
 import { useDashboardData } from "./use-dashboard-data";
+
+function subscribeToToken(callback: () => void) {
+  window.addEventListener("pulse-token-change", callback);
+  return () => window.removeEventListener("pulse-token-change", callback);
+}
 
 export default function Dashboard() {
   const {
@@ -56,6 +62,12 @@ export default function Dashboard() {
   const [dark, setDark] = useState(true);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [tokenModalOpen, setTokenModalOpen] = useState(false);
+  const hasSessionToken = useSyncExternalStore(
+    subscribeToToken,
+    () => Boolean(getSessionGitHubToken()),
+    () => false,
+  );
 
   const handleSelectSection = useCallback((name: NavItem) => {
     setSection(name);
@@ -94,9 +106,11 @@ export default function Dashboard() {
         <Topbar
           section={section}
           dark={dark}
+          hasSessionToken={hasSessionToken}
           onToggleTheme={() => setDark((prev) => !prev)}
           onOpenMobileMenu={() => setMobileMenu(true)}
           onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          onOpenTokenModal={() => setTokenModalOpen(true)}
         />
 
         <div className="content">
@@ -137,6 +151,11 @@ export default function Dashboard() {
                 <strong>Couldn’t load repository</strong>
                 <span>{error}</span>
               </div>
+              {error.toLowerCase().includes("rate limit") && (
+                <button type="button" onClick={() => setTokenModalOpen(true)}>
+                  Add session token
+                </button>
+              )}
               <button type="button" onClick={() => void loadRepository(repoInput)}>
                 Try again
               </button>
@@ -306,6 +325,14 @@ export default function Dashboard() {
           onToggleTheme={() => setDark((prev) => !prev)}
           onCopyReportLink={() => void copyReportLink()}
           onChangePeriod={changePeriod}
+          onOpenTokenModal={() => setTokenModalOpen(true)}
+        />
+      )}
+
+      {tokenModalOpen && (
+        <TokenModal
+          onClose={() => setTokenModalOpen(false)}
+          onTokenChange={() => window.dispatchEvent(new Event("pulse-token-change"))}
         />
       )}
     </div>

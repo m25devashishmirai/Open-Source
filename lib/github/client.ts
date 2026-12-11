@@ -1,5 +1,14 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 const API_BASE = "https://api.github.com";
 const RETRIES = 2;
+const requestTokenStore = new AsyncLocalStorage<string | undefined>();
+
+export function withGitHubToken<T>(token: string | undefined, fn: () => Promise<T>): Promise<T> {
+  const clean = token?.trim();
+  if (!clean) return fn();
+  return requestTokenStore.run(clean, fn);
+}
 
 export class GitHubApiError extends Error {
   constructor(
@@ -23,11 +32,12 @@ function wait(ms: number): Promise<void> {
 export async function githubRequest<T>(path: string): Promise<T> {
   if (!path.startsWith("/") || path.startsWith("//")) throw new Error("Invalid GitHub API path.");
   for (let attempt = 0; attempt <= RETRIES; attempt += 1) {
+    const token = requestTokenStore.getStore() ?? process.env.GITHUB_TOKEN;
     const response = await fetch(`${API_BASE}${path}`, {
       headers: {
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
-        ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       signal: AbortSignal.timeout(12_000),
       cache: "no-store",
@@ -46,8 +56,9 @@ export async function githubRequest<T>(path: string): Promise<T> {
 
     const status = response.status;
     const messages: Record<number, string> = {
+      401: "GitHub rejected this token (401). Check or clear your session token.",
       403: isRateLimited(response)
-        ? "GitHub API rate limit reached. Try again later or configure GITHUB_TOKEN."
+        ? "GitHub API rate limit reached. Try again later or add a session GitHub token."
         : "GitHub denied this request.",
       404: "Repository not found or it is not publicly accessible.",
       422: "GitHub could not process this repository request.",

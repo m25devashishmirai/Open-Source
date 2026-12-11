@@ -60,10 +60,34 @@ export function parseHistory(value: string): string[] {
   }
 }
 
+const SESSION_TOKEN_KEY = "pulse-github-token";
+
+export function getSessionGitHubToken(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.sessionStorage.getItem(SESSION_TOKEN_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function setSessionGitHubToken(token: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const clean = token.trim();
+    if (clean) window.sessionStorage.setItem(SESSION_TOKEN_KEY, clean);
+    else window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
+  } catch {
+    // Ignore storage access errors in restricted browser contexts.
+  }
+}
+
 export async function fetchRepositoryAnalysis(repository: string): Promise<RepositoryAnalysis> {
   const name = parseRepositoryInput(repository);
+  const token = getSessionGitHubToken();
   const response = await fetch(
     `/api/analyze/${name.split("/").map(encodeURIComponent).join("/")}`,
+    token ? { headers: { "x-github-token": token } } : undefined,
   );
   const result = await response.json();
   if (!response.ok) throw new Error(result.error ?? "Could not load repository.");

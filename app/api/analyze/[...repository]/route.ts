@@ -1,19 +1,27 @@
 import { NextResponse } from "next/server";
 import { getAnalysis } from "@/lib/cache/analysis";
-import { GitHubApiError } from "@/lib/github/client";
+import { GitHubApiError, withGitHubToken } from "@/lib/github/client";
 import { parseRepositoryInput } from "@/lib/validation/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+function sanitizeTokenHeader(value: string | null): string | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 255 || /[\r\n\s]/.test(trimmed)) return undefined;
+  return trimmed;
+}
+
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ repository: string[] }> },
 ) {
   try {
     const { repository: parts } = await context.params;
     const repository = parseRepositoryInput(parts.join("/"));
-    return NextResponse.json(await getAnalysis(repository));
+    const token = sanitizeTokenHeader(request.headers.get("x-github-token"));
+    return NextResponse.json(await withGitHubToken(token, () => getAnalysis(repository)));
   } catch (error) {
     if (error instanceof GitHubApiError) {
       return NextResponse.json(

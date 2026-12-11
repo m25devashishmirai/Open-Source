@@ -9,6 +9,7 @@ import {
   GitPullRequest,
   Github,
   History,
+  KeyRound,
   LayoutDashboard,
   Moon,
   Plus,
@@ -43,6 +44,7 @@ interface CommandPaletteProps {
   onToggleTheme: () => void;
   onCopyReportLink: () => void;
   onChangePeriod: (period: Period) => void;
+  onOpenTokenModal: () => void;
 }
 
 const popularRepos = [
@@ -75,6 +77,7 @@ export function CommandPalette({
   onToggleTheme,
   onCopyReportLink,
   onChangePeriod,
+  onOpenTokenModal,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -202,6 +205,17 @@ export function CommandPalette({
         },
       },
       {
+        id: "action:token",
+        group: "ACTIONS",
+        label: "Configure session GitHub token",
+        hint: "Rate limit",
+        icon: <KeyRound size={15} />,
+        onSelect: () => {
+          onOpenTokenModal();
+          onClose();
+        },
+      },
+      {
         id: "action:period-12",
         group: "ACTIONS",
         label: "Set commit window to 12 weeks",
@@ -257,6 +271,7 @@ export function CommandPalette({
     onToggleTheme,
     onCopyReportLink,
     onChangePeriod,
+    onOpenTokenModal,
     onClose,
   ]);
 
