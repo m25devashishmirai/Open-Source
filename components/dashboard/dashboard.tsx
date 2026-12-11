@@ -16,6 +16,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityPanel } from "./activity-panel";
 import { CommandPalette } from "./command-palette";
 import { ComparePanel } from "./compare-panel";
+import { DiagnosticsPanel } from "./diagnostics-panel";
 import { formatDate, formatNumber, type NavItem } from "./formatters";
 import { HealthOverview, KpiGrid } from "./health-overview";
 import { HistoricalResponsivenessPanel, ReleasesPanel } from "./history-and-releases-panels";
@@ -218,6 +219,7 @@ export default function Dashboard() {
 
               <HealthOverview health={health} repositoryName={analysis.repository.full_name} />
               <KpiGrid analysis={analysis} />
+              <DiagnosticsPanel analysis={analysis} health={health} />
               <ActivityPanel analysis={analysis} period={period} onChangePeriod={changePeriod} />
 
               <div className="two-column">
