@@ -2,8 +2,10 @@ import { getOrSet } from "@/lib/cache/memory";
 import { githubRequest } from "@/lib/github/client";
 import type {
   ArchitectureEdge,
+  ArchitectureImportEdge,
   ArchitectureLayerId,
   ArchitectureNode,
+  ManifestSummary,
   RepositoryArchitecture,
   RepositoryMetadata,
 } from "@/types";
@@ -198,11 +200,134 @@ export function buildArchitectureGraph(
   };
 }
 
+const RESOLVE_EXTS = ["", ".ts", ".tsx", ".js", ".jsx", "/index.ts", "/index.tsx", "/index.js", "/index.jsx"];
+
+function normalizePosix(parts: string[]): string {
+  const stack: string[] = [];
+  for (const part of parts) {
+    if (!part || part === ".") continue;
+    if (part === "..") stack.pop();
+    else stack.push(part);
+  }
+  return stack.join("/");
+}
+
+function resolveImportPath(
+  fromFile: string,
+  specifier: string,
+  knownPaths: Set<string>,
+): string | null {
+  let base: string | null = null;
+  if (specifier.startsWith("@/")) {
+    base = specifier.slice(2);
+  } else if (specifier.startsWith("./") || specifier.startsWith("../")) {
+    const dirParts = fromFile.split("/").slice(0, -1);
+    base = normalizePosix([...dirParts, ...specifier.split("/")]);
+  }
+  if (!base) return null;
+
+  for (const ext of RESOLVE_EXTS) {
+    const candidate = `${base}${ext}`;
+    if (knownPaths.has(candidate)) return candidate;
+  }
+  return null;
+}
+
+export function extractImports(
+  filePath: string,
+  content: string,
+  knownPaths: Set<string>,
+): string[] {
+  const specifiers = new Set<string>();
+  const patterns = [
+    /(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g,
+    /(?:import|require)\(\s*['"]([^'"]+)['"]\s*\)/g,
+  ];
+  for (const pattern of patterns) {
+    for (const match of content.matchAll(pattern)) {
+      if (match[1]) specifiers.add(match[1]);
+    }
+  }
+
+  const resolved = new Set<string>();
+  for (const spec of specifiers) {
+    const target = resolveImportPath(filePath, spec, knownPaths);
+    if (target && target !== filePath) resolved.add(target);
+  }
+  return [...resolved];
+}
+
+export function parsePackageManifest(rawJson: string): ManifestSummary | null {
+  try {
+    const parsed = JSON.parse(rawJson) as {
+      name?: unknown;
+      version?: unknown;
+      dependencies?: Record<string, unknown>;
+      devDependencies?: Record<string, unknown>;
+      scripts?: Record<string, unknown>;
+    };
+    if (!parsed || typeof parsed !== "object") return null;
+    const deps = parsed.dependencies && typeof parsed.dependencies === "object" ? parsed.dependencies : {};
+    const devDeps =
+      parsed.devDependencies && typeof parsed.devDependencies === "object" ? parsed.devDependencies : {};
+    const scripts = parsed.scripts && typeof parsed.scripts === "object" ? Object.keys(parsed.scripts) : [];
+
+    return {
+      name: typeof parsed.name === "string" ? parsed.name : null,
+      version: typeof parsed.version === "string" ? parsed.version : null,
+      dependencyCount: Object.keys(deps).length,
+      devDependencyCount: Object.keys(devDeps).length,
+      topDependencies: Object.entries(deps)
+        .filter(([, v]) => typeof v === "string")
+        .slice(0, 8)
+        .map(([name, version]) => ({ name, version: String(version) })),
+      scripts: scripts.slice(0, 8),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function selectSourceFilesForImportGraph(blobPaths: string[]): string[] {
+  const candidates = blobPaths.filter(
+    (p) =>
+      /\.(tsx?|jsx?)$/i.test(p) &&
+      !/\.(test|spec|d)\.[jt]sx?$/i.test(p) &&
+      !p.includes("__tests__") &&
+      !p.includes("__snapshots__"),
+  );
+  const prioritized = candidates.sort((a, b) => {
+    const score = (p: string) =>
+      /(page|layout|index|main|dashboard|route)\.(tsx?|jsx?)$/i.test(p) ? 0 : p.split("/").length;
+    return score(a) - score(b);
+  });
+  return prioritized.slice(0, 6);
+}
+
+async function fetchRawRepoFile(
+  repository: string,
+  filePath: string,
+  branch: string,
+): Promise<string | null> {
+  try {
+    const encodedPath = filePath.split("/").map(encodeURIComponent).join("/");
+    const data = await githubRequest<{ content?: string; encoding?: string }>(
+      `/repos/${repository}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`,
+    );
+    if (typeof data.content === "string" && data.encoding === "base64") {
+      return Buffer.from(data.content, "base64").toString("utf8");
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function getRepositoryArchitecture(
   repository: string,
   defaultBranchHint?: string,
 ): Promise<RepositoryArchitecture> {
-  const cacheKey = `arch:v1:${repository}`;
+  const cacheKey = `arch:v2:${repository}`;
   const cached = await getOrSet(cacheKey, 3600, async () => {
     const branch =
       defaultBranchHint ||
@@ -216,8 +341,31 @@ export async function getRepositoryArchitecture(
     const blobPaths = (tree.tree ?? [])
       .filter((entry) => entry.type === "blob")
       .map((entry) => entry.path);
+    const knownPaths = new Set(blobPaths);
 
-    return buildArchitectureGraph(repository, branch, blobPaths, Boolean(tree.truncated));
+    const hasPackageJson = knownPaths.has("package.json");
+    const filesToInspect = selectSourceFilesForImportGraph(blobPaths);
+
+    const [rawManifest, ...rawSources] = await Promise.all([
+      hasPackageJson ? fetchRawRepoFile(repository, "package.json", branch) : Promise.resolve(null),
+      ...filesToInspect.map((file) => fetchRawRepoFile(repository, file, branch)),
+    ]);
+
+    const imports: ArchitectureImportEdge[] = [];
+    filesToInspect.forEach((file, index) => {
+      const content = rawSources[index];
+      if (!content) return;
+      for (const target of extractImports(file, content, knownPaths)) {
+        imports.push({ from: file, to: target });
+      }
+    });
+
+    const graph = buildArchitectureGraph(repository, branch, blobPaths, Boolean(tree.truncated));
+    return {
+      ...graph,
+      imports: imports.slice(0, 18),
+      manifest: rawManifest ? parsePackageManifest(rawManifest) : null,
+    };
   });
 
   return cached.value;

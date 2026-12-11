@@ -146,6 +146,20 @@ export interface ArchitectureEdge {
   label: string;
 }
 
+export interface ArchitectureImportEdge {
+  from: string;
+  to: string;
+}
+
+export interface ManifestSummary {
+  name: string | null;
+  version: string | null;
+  dependencyCount: number;
+  devDependencyCount: number;
+  topDependencies: { name: string; version: string }[];
+  scripts: string[];
+}
+
 export interface RepositoryArchitecture {
   repository: string;
   defaultBranch: string;
@@ -154,6 +168,8 @@ export interface RepositoryArchitecture {
   stack: string[];
   nodes: ArchitectureNode[];
   edges: ArchitectureEdge[];
+  imports?: ArchitectureImportEdge[];
+  manifest?: ManifestSummary | null;
   topDirectories: { name: string; count: number }[];
   mermaid: string;
 }

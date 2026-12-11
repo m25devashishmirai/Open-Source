@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { buildArchitectureGraph } from "@/lib/github/architecture";
+import { buildArchitectureGraph, extractImports, parsePackageManifest } from "@/lib/github/architecture";
 import { GitHubApiError } from "@/lib/github/client";
 
 const getArchitectureMock = vi.fn();
@@ -66,5 +66,49 @@ describe("Repository architecture analyzer", () => {
       params: Promise.resolve({ repository: ["org", "missing"] }),
     });
     expect(missing.status).toBe(404);
+  });
+
+  it("extracts relative and alias imports resolved against known repository files", () => {
+    const known = new Set([
+      "components/dashboard/dashboard.tsx",
+      "components/dashboard/formatters.ts",
+      "lib/scoring/health.ts",
+      "types/index.ts",
+    ]);
+    const code = `
+      import { useState } from "react";
+      import { calculateHealth } from "@/lib/scoring/health";
+      import { formatNumber } from "./formatters";
+      import type { HealthScore } from "@/types";
+    `;
+    const imports = extractImports("components/dashboard/dashboard.tsx", code, known);
+    expect(imports).toEqual([
+      "lib/scoring/health.ts",
+      "components/dashboard/formatters.ts",
+      "types/index.ts",
+    ]);
+  });
+
+  it("parses package.json manifest dependencies and scripts", () => {
+    const manifest = parsePackageManifest(
+      JSON.stringify({
+        name: "open-source-health-dashboard",
+        version: "1.0.0",
+        dependencies: { next: "^16.5.1", react: "^19.0.0" },
+        devDependencies: { vitest: "^5.1.2" },
+        scripts: { dev: "next dev", test: "vitest run" },
+      }),
+    );
+    expect(manifest).toEqual({
+      name: "open-source-health-dashboard",
+      version: "1.0.0",
+      dependencyCount: 2,
+      devDependencyCount: 1,
+      topDependencies: [
+        { name: "next", version: "^16.5.1" },
+        { name: "react", version: "^19.0.0" },
+      ],
+      scripts: ["dev", "test"],
+    });
   });
 });

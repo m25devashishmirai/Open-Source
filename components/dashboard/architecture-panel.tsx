@@ -1,12 +1,27 @@
 "use client";
 
-import { Check, Copy, ExternalLink, FolderGit2, GitBranch, Layers, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import type { ArchitectureLayerId, ArchitectureNode, RepositoryArchitecture } from "@/types";
+import {
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  FolderGit2,
+  GitBranch,
+  Layers,
+  Package,
+  RefreshCw,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  ArchitectureImportEdge,
+  ArchitectureLayerId,
+  ArchitectureNode,
+  RepositoryArchitecture,
+} from "@/types";
 import { NoData } from "./activity-panel";
 import { getSessionGitHubToken } from "./formatters";
 
-type ArchView = "flow" | "tree";
+type ArchView = "flow" | "imports" | "tree";
 
 const nodeCoords: Record<ArchitectureLayerId, { x: number; y: number }> = {
   ui: { x: 24, y: 30 },
@@ -29,6 +44,15 @@ const layerAccent: Record<ArchitectureLayerId, string> = {
   infra: "#858896",
 };
 
+function shortText(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function shortFileName(path: string): string {
+  const parts = path.split("/");
+  return parts.length <= 2 ? path : `…/${parts.slice(-2).join("/")}`;
+}
+
 function edgePath(from: ArchitectureLayerId, to: ArchitectureLayerId): {
   d: string;
   lx: number;
@@ -42,7 +66,6 @@ function edgePath(from: ArchitectureLayerId, to: ArchitectureLayerId): {
   const by = b.y + NODE_H / 2;
 
   if (Math.abs(a.y - b.y) < 10) {
-    // Horizontal connection on the same row
     const x1 = a.x + NODE_W;
     const x2 = b.x;
     const y1 = ay;
@@ -58,7 +81,6 @@ function edgePath(from: ArchitectureLayerId, to: ArchitectureLayerId): {
     };
   }
 
-  // Vertical / diagonal connection between rows
   const y1 = a.y > b.y ? a.y : a.y + NODE_H;
   const y2 = a.y > b.y ? b.y + NODE_H : b.y;
   const cy = (y1 + y2) / 2;
@@ -67,6 +89,130 @@ function edgePath(from: ArchitectureLayerId, to: ArchitectureLayerId): {
     lx: (ax + bx) / 2,
     ly: cy - 6,
   };
+}
+
+function ImportGraphSvg({
+  imports,
+  repository,
+  defaultBranch,
+  svgRef,
+}: {
+  imports: ArchitectureImportEdge[];
+  repository: string;
+  defaultBranch: string;
+  svgRef: React.RefObject<SVGSVGElement | null>;
+}) {
+  const sources = useMemo(() => [...new Set(imports.map((e) => e.from))].slice(0, 6), [imports]);
+  const targets = useMemo(() => [...new Set(imports.map((e) => e.to))].slice(0, 7), [imports]);
+  const rowCount = Math.max(sources.length, targets.length, 1);
+  const height = Math.max(220, rowCount * 48 + 36);
+
+  const posFor = (col: "left" | "right", index: number, total: number) => {
+    const x = col === "left" ? 36 : 584;
+    const spacing = (height - 40) / Math.max(total, 1);
+    const y = 20 + index * spacing + Math.max(0, (spacing - 34) / 2);
+    return { x, y };
+  };
+
+  return (
+    <svg
+      ref={svgRef}
+      viewBox={`0 0 880 ${height}`}
+      className="arch-svg"
+      role="img"
+      aria-label={`File import graph for ${repository}`}
+    >
+      <defs>
+        <marker
+          id="import-arrow"
+          viewBox="0 0 10 10"
+          refX="8"
+          refY="5"
+          markerWidth="6"
+          markerHeight="6"
+          orient="auto-start-reverse"
+        >
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#8978ff" />
+        </marker>
+      </defs>
+
+      {imports.map((edge) => {
+        const sIdx = sources.indexOf(edge.from);
+        const tIdx = targets.indexOf(edge.to);
+        if (sIdx === -1 || tIdx === -1) return null;
+        const p1 = posFor("left", sIdx, sources.length);
+        const p2 = posFor("right", tIdx, targets.length);
+        const x1 = p1.x + 260;
+        const y1 = p1.y + 17;
+        const x2 = p2.x;
+        const y2 = p2.y + 17;
+        const cx = (x1 + x2) / 2;
+        return (
+          <path
+            key={`${edge.from}->${edge.to}`}
+            d={`M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`}
+            fill="none"
+            stroke="#8978ff"
+            strokeOpacity={0.55}
+            strokeWidth={1.6}
+            markerEnd="url(#import-arrow)"
+          />
+        );
+      })}
+
+      {sources.map((file, idx) => {
+        const { x, y } = posFor("left", idx, sources.length);
+        return (
+          <a
+            key={`src:${file}`}
+            href={`https://github.com/${repository}/blob/${encodeURIComponent(defaultBranch)}/${file}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <g transform={`translate(${x}, ${y})`} className="arch-node">
+              <rect
+                width={260}
+                height={34}
+                rx={7}
+                fill="var(--surface)"
+                stroke="var(--border)"
+              />
+              <rect x={0} y={7} width={3} height={20} rx={1.5} fill="#8978ff" />
+              <text x={12} y={21} className="arch-node-sub">
+                {shortText(shortFileName(file), 32)}
+              </text>
+            </g>
+          </a>
+        );
+      })}
+
+      {targets.map((file, idx) => {
+        const { x, y } = posFor("right", idx, targets.length);
+        return (
+          <a
+            key={`tgt:${file}`}
+            href={`https://github.com/${repository}/blob/${encodeURIComponent(defaultBranch)}/${file}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <g transform={`translate(${x}, ${y})`} className="arch-node">
+              <rect
+                width={260}
+                height={34}
+                rx={7}
+                fill="var(--surface)"
+                stroke="var(--border)"
+              />
+              <rect x={0} y={7} width={3} height={20} rx={1.5} fill="#58d4a0" />
+              <text x={12} y={21} className="arch-node-sub">
+                {shortText(shortFileName(file), 32)}
+              </text>
+            </g>
+          </a>
+        );
+      })}
+    </svg>
+  );
 }
 
 export function ArchitecturePanel({
@@ -82,6 +228,7 @@ export function ArchitecturePanel({
   const [view, setView] = useState<ArchView>("flow");
   const [selectedId, setSelectedId] = useState<ArchitectureLayerId | null>(null);
   const [mermaidCopied, setMermaidCopied] = useState(false);
+  const svgRef = useRef<SVGSVGElement | null>(null);
 
   const loading =
     !error && (!arch || arch.repository.toLowerCase() !== repository.toLowerCase());
@@ -133,8 +280,32 @@ export function ArchitecturePanel({
     }
   }
 
+  function downloadSvg() {
+    if (!svgRef.current || !arch) return;
+    const clone = svgRef.current.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute("style", "background:#12151d;");
+    const serialized = new XMLSerializer()
+      .serializeToString(clone)
+      .replaceAll("var(--surface-raised)", "#171a24")
+      .replaceAll("var(--surface)", "#12151d")
+      .replaceAll("var(--border)", "#232631")
+      .replaceAll("var(--text)", "#ececf3")
+      .replaceAll("var(--subtle)", "#c0c2cd")
+      .replaceAll("var(--muted)", "#858896")
+      .replaceAll("var(--faint)", "#606371")
+      .replaceAll("var(--purple)", "#8978ff");
+    const blob = new Blob([serialized], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${arch.repository.replace("/", "-")}-architecture.svg`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
   const activeNode: ArchitectureNode | null =
     arch?.nodes.find((node) => node.id === selectedId) ?? arch?.nodes[0] ?? null;
+  const importEdges = arch?.imports ?? [];
 
   return (
     <section className="panel architecture-panel" id="architecture">
@@ -143,7 +314,7 @@ export function ArchitecturePanel({
           <div className="eyebrow">SYSTEM DESIGN &amp; MODULE FLOW</div>
           <h2>Repository architecture</h2>
           <p>
-            Interactive layer flowchart and file connections derived from{" "}
+            Interactive layer flowchart, file imports, and manifest derived from{" "}
             <code>{defaultBranch}</code>.
           </p>
         </div>
@@ -158,6 +329,13 @@ export function ArchitecturePanel({
             </button>
             <button
               type="button"
+              className={view === "imports" ? "selected" : ""}
+              onClick={() => setView("imports")}
+            >
+              Import graph
+            </button>
+            <button
+              type="button"
               className={view === "tree" ? "selected" : ""}
               onClick={() => setView("tree")}
             >
@@ -165,15 +343,28 @@ export function ArchitecturePanel({
             </button>
           </div>
           {arch && (
-            <button
-              type="button"
-              className="copy-report-button"
-              onClick={() => void copyMermaid()}
-              title="Copy Mermaid flowchart syntax"
-            >
-              {mermaidCopied ? <Check size={13} /> : <Copy size={13} />}
-              {mermaidCopied ? "Mermaid copied" : "Copy Mermaid"}
-            </button>
+            <>
+              <button
+                type="button"
+                className="copy-report-button"
+                onClick={() => void copyMermaid()}
+                title="Copy Mermaid flowchart syntax"
+              >
+                {mermaidCopied ? <Check size={13} /> : <Copy size={13} />}
+                {mermaidCopied ? "Mermaid copied" : "Copy Mermaid"}
+              </button>
+              {view !== "tree" && (
+                <button
+                  type="button"
+                  className="copy-report-button"
+                  onClick={downloadSvg}
+                  title="Download architecture diagram as SVG"
+                >
+                  <Download size={13} />
+                  SVG
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -181,7 +372,7 @@ export function ArchitecturePanel({
       {loading && (
         <div className="arch-loading">
           <div className="spinner" />
-          <span>Mapping repository tree and module connections…</span>
+          <span>Mapping repository tree, imports, and module connections…</span>
         </div>
       )}
 
@@ -213,178 +404,224 @@ export function ArchitecturePanel({
             </div>
           )}
 
-          {arch.nodes.length === 0 ? (
-            <NoData text="No standard source layers detected in the root tree." />
-          ) : view === "flow" ? (
-            <div className="arch-diagram-wrap">
-              <svg
-                viewBox="0 0 880 320"
-                className="arch-svg"
-                role="img"
-                aria-label={`System architecture flowchart for ${arch.repository}`}
-              >
-                <defs>
-                  <marker
-                    id="arch-arrow"
-                    viewBox="0 0 10 10"
-                    refX="8"
-                    refY="5"
-                    markerWidth="6"
-                    markerHeight="6"
-                    orient="auto-start-reverse"
-                  >
-                    <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--muted)" />
-                  </marker>
-                  <marker
-                    id="arch-arrow-active"
-                    viewBox="0 0 10 10"
-                    refX="8"
-                    refY="5"
-                    markerWidth="6"
-                    markerHeight="6"
-                    orient="auto-start-reverse"
-                  >
-                    <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#8978ff" />
-                  </marker>
-                </defs>
-
-                {arch.edges.map((edge) => {
-                  const geom = edgePath(edge.from, edge.to);
-                  const highlighted =
-                    activeNode?.id === edge.from || activeNode?.id === edge.to;
-                  return (
-                    <g
-                      key={`${edge.from}-${edge.to}`}
-                      className={`arch-edge ${highlighted ? "active" : ""}`}
+          {view === "flow" ? (
+            arch.nodes.length === 0 ? (
+              <NoData text="No standard source layers detected in the root tree." />
+            ) : (
+              <div className="arch-diagram-wrap">
+                <svg
+                  ref={svgRef}
+                  viewBox="0 0 880 320"
+                  className="arch-svg"
+                  role="img"
+                  aria-label={`System architecture flowchart for ${arch.repository}`}
+                >
+                  <defs>
+                    <marker
+                      id="arch-arrow"
+                      viewBox="0 0 10 10"
+                      refX="8"
+                      refY="5"
+                      markerWidth="6"
+                      markerHeight="6"
+                      orient="auto-start-reverse"
                     >
-                      <path
-                        d={geom.d}
-                        fill="none"
-                        stroke={highlighted ? "#8978ff" : "var(--border)"}
-                        strokeWidth={highlighted ? 2 : 1.4}
-                        strokeDasharray={edge.from === "tests" || edge.from === "infra" ? "4 3" : undefined}
-                        markerEnd={
-                          highlighted ? "url(#arch-arrow-active)" : "url(#arch-arrow)"
-                        }
-                      />
-                      <text
-                        x={geom.lx}
-                        y={geom.ly}
-                        textAnchor="middle"
-                        className="arch-edge-label"
+                      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--muted)" />
+                    </marker>
+                    <marker
+                      id="arch-arrow-active"
+                      viewBox="0 0 10 10"
+                      refX="8"
+                      refY="5"
+                      markerWidth="6"
+                      markerHeight="6"
+                      orient="auto-start-reverse"
+                    >
+                      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#8978ff" />
+                    </marker>
+                  </defs>
+
+                  {arch.edges.map((edge) => {
+                    const geom = edgePath(edge.from, edge.to);
+                    const highlighted =
+                      activeNode?.id === edge.from || activeNode?.id === edge.to;
+                    return (
+                      <g
+                        key={`${edge.from}-${edge.to}`}
+                        className={`arch-edge ${highlighted ? "active" : ""}`}
                       >
-                        {edge.label}
-                      </text>
-                    </g>
-                  );
-                })}
+                        <path
+                          d={geom.d}
+                          fill="none"
+                          stroke={highlighted ? "#8978ff" : "var(--border)"}
+                          strokeWidth={highlighted ? 2 : 1.4}
+                          strokeDasharray={
+                            edge.from === "tests" || edge.from === "infra" ? "4 3" : undefined
+                          }
+                          markerEnd={
+                            highlighted ? "url(#arch-arrow-active)" : "url(#arch-arrow)"
+                          }
+                        />
+                        <text x={geom.lx} y={geom.ly} textAnchor="middle" className="arch-edge-label">
+                          {edge.label}
+                        </text>
+                      </g>
+                    );
+                  })}
 
-                {arch.nodes.map((node) => {
-                  const pos = nodeCoords[node.id];
-                  const isActive = activeNode?.id === node.id;
-                  const accent = layerAccent[node.id];
+                  {arch.nodes.map((node) => {
+                    const pos = nodeCoords[node.id];
+                    const isActive = activeNode?.id === node.id;
+                    const accent = layerAccent[node.id];
+                    return (
+                      <g
+                        key={node.id}
+                        transform={`translate(${pos.x}, ${pos.y})`}
+                        className={`arch-node ${isActive ? "active" : ""}`}
+                        onClick={() => setSelectedId(node.id)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            setSelectedId(node.id);
+                          }
+                        }}
+                      >
+                        <rect
+                          width={NODE_W}
+                          height={NODE_H}
+                          rx={10}
+                          fill="var(--surface-raised)"
+                          stroke={isActive ? accent : "var(--border)"}
+                          strokeWidth={isActive ? 2 : 1}
+                        />
+                        <rect x={0} y={14} width={4} height={NODE_H - 28} rx={2} fill={accent} />
+                        <text x={16} y={28} className="arch-node-title">
+                          {node.label}
+                        </text>
+                        <text x={16} y={48} className="arch-node-sub">
+                          {shortText(node.subtitle || node.id, 23)}
+                        </text>
+                        <text x={16} y={71} className="arch-node-count">
+                          {node.fileCount} {node.fileCount === 1 ? "file" : "files"}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+
+                {activeNode && (
+                  <div className="arch-inspector">
+                    <div className="arch-inspector-head">
+                      <div>
+                        <span
+                          className="arch-inspector-dot"
+                          style={{ background: layerAccent[activeNode.id] }}
+                        />
+                        <strong>{activeNode.label}</strong>
+                        <small>{activeNode.fileCount} files matched</small>
+                      </div>
+                      <span className="outline-tag">
+                        <GitBranch size={11} /> {arch.defaultBranch}
+                      </span>
+                    </div>
+                    <div className="arch-inspector-cols">
+                      <div>
+                        <div className="arch-subhead">TOP DIRECTORIES</div>
+                        <div className="arch-dir-pills">
+                          {activeNode.directories.map((dir) => (
+                            <span key={dir.name} className="arch-dir-pill">
+                              <FolderGit2 size={11} />
+                              {dir.name}
+                              <b>{dir.count}</b>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="arch-subhead">SAMPLE FILES</div>
+                        <div className="arch-file-links">
+                          {activeNode.sampleFiles.map((file) => (
+                            <a
+                              key={file}
+                              href={`https://github.com/${arch.repository}/blob/${encodeURIComponent(arch.defaultBranch)}/${file}`}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              <span>{file}</span>
+                              <ExternalLink size={11} />
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          ) : view === "imports" ? (
+            importEdges.length === 0 ? (
+              <NoData text="No relative or alias file imports were resolved in the sampled entry files." />
+            ) : (
+              <div className="arch-diagram-wrap">
+                <ImportGraphSvg
+                  imports={importEdges}
+                  repository={arch.repository}
+                  defaultBranch={arch.defaultBranch}
+                  svgRef={svgRef}
+                />
+                <p className="footnote">
+                  Parsed directly from up to 6 entry source files in <code>{arch.defaultBranch}</code>.
+                  Click any file node to open it on GitHub.
+                </p>
+              </div>
+            )
+          ) : (
+            <div className="arch-diagram-wrap">
+              <div className="arch-tree-list">
+                {arch.topDirectories.map((dir) => {
+                  const max = Math.max(arch.topDirectories[0]?.count ?? 1, 1);
                   return (
-                    <g
-                      key={node.id}
-                      transform={`translate(${pos.x}, ${pos.y})`}
-                      className={`arch-node ${isActive ? "active" : ""}`}
-                      onClick={() => setSelectedId(node.id)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          setSelectedId(node.id);
-                        }
-                      }}
-                    >
-                      <rect
-                        width={NODE_W}
-                        height={NODE_H}
-                        rx={10}
-                        fill="var(--surface-raised)"
-                        stroke={isActive ? accent : "var(--border)"}
-                        strokeWidth={isActive ? 2 : 1}
-                      />
-                      <rect x={0} y={14} width={4} height={NODE_H - 28} rx={2} fill={accent} />
-                      <text x={16} y={28} className="arch-node-title">
-                        {node.label}
-                      </text>
-                      <text x={16} y={48} className="arch-node-sub">
-                        {node.subtitle || node.id}
-                      </text>
-                      <text x={16} y={71} className="arch-node-count">
-                        {node.fileCount} {node.fileCount === 1 ? "file" : "files"}
-                      </text>
-                    </g>
+                    <div className="arch-tree-row" key={dir.name}>
+                      <span className="arch-tree-name">
+                        <FolderGit2 size={13} /> {dir.name}
+                      </span>
+                      <div className="contribution-track">
+                        <i style={{ width: `${Math.max(4, (dir.count / max) * 100)}%` }} />
+                      </div>
+                      <strong>{dir.count} files</strong>
+                    </div>
                   );
                 })}
-              </svg>
+              </div>
 
-              {activeNode && (
+              {arch.manifest && (
                 <div className="arch-inspector">
                   <div className="arch-inspector-head">
                     <div>
-                      <span
-                        className="arch-inspector-dot"
-                        style={{ background: layerAccent[activeNode.id] }}
-                      />
-                      <strong>{activeNode.label}</strong>
-                      <small>{activeNode.fileCount} files matched</small>
+                      <Package size={15} />
+                      <strong>{arch.manifest.name || "package.json"}</strong>
+                      {arch.manifest.version && <small>v{arch.manifest.version}</small>}
                     </div>
                     <span className="outline-tag">
-                      <GitBranch size={11} /> {arch.defaultBranch}
+                      {arch.manifest.dependencyCount} deps · {arch.manifest.devDependencyCount} devDeps
                     </span>
                   </div>
-                  <div className="arch-inspector-cols">
+                  {arch.manifest.topDependencies.length > 0 && (
                     <div>
-                      <div className="arch-subhead">TOP DIRECTORIES</div>
+                      <div className="arch-subhead">RUNTIME DEPENDENCIES</div>
                       <div className="arch-dir-pills">
-                        {activeNode.directories.map((dir) => (
-                          <span key={dir.name} className="arch-dir-pill">
-                            <FolderGit2 size={11} />
-                            {dir.name}
-                            <b>{dir.count}</b>
+                        {arch.manifest.topDependencies.map((dep) => (
+                          <span key={dep.name} className="arch-dir-pill">
+                            {dep.name} <b>{dep.version}</b>
                           </span>
                         ))}
                       </div>
                     </div>
-                    <div>
-                      <div className="arch-subhead">SAMPLE FILES</div>
-                      <div className="arch-file-links">
-                        {activeNode.sampleFiles.map((file) => (
-                          <a
-                            key={file}
-                            href={`https://github.com/${arch.repository}/blob/${encodeURIComponent(arch.defaultBranch)}/${file}`}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            <span>{file}</span>
-                            <ExternalLink size={11} />
-                          </a>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
+                  )}
                 </div>
               )}
-            </div>
-          ) : (
-            <div className="arch-tree-list">
-              {arch.topDirectories.map((dir) => {
-                const max = Math.max(arch.topDirectories[0]?.count ?? 1, 1);
-                return (
-                  <div className="arch-tree-row" key={dir.name}>
-                    <span className="arch-tree-name">
-                      <FolderGit2 size={13} /> {dir.name}
-                    </span>
-                    <div className="contribution-track">
-                      <i style={{ width: `${Math.max(4, (dir.count / max) * 100)}%` }} />
-                    </div>
-                    <strong>{dir.count} files</strong>
-                  </div>
-                );
-              })}
             </div>
           )}
         </>
