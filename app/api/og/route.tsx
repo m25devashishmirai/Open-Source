@@ -19,6 +19,10 @@ function formatDuration(hours: number | null | undefined): string {
   return `${(hours / 24).toFixed(1)}d`;
 }
 
+function truncateText(text: string, maxLength: number): string {
+  return text.length > maxLength ? `${text.slice(0, maxLength - 1)}…` : text;
+}
+
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const report = parseReportSearch(url.search);
@@ -45,7 +49,7 @@ export async function GET(request: Request) {
             ? "Room to improve"
             : "Needs attention";
     coverageText = `${health.coverage}% metric coverage`;
-    description = analysis.repository.description || description;
+    description = truncateText(analysis.repository.description || description, 95);
     responseText = formatDuration(analysis.issues.medianFirstResponseHours);
     prMergeText = formatDuration(analysis.pulls.medianMergeHours);
     const bf = analysis.contributors.busFactor50;
@@ -92,8 +96,9 @@ export async function GET(request: Request) {
             >
               p
             </div>
-            <div style={{ fontSize: "28px", fontWeight: 800, letterSpacing: "-0.04em" }}>
-              pulse<span style={{ color: "#8978ff" }}>.</span>
+            <div style={{ display: "flex", fontSize: "28px", fontWeight: 800 }}>
+              <span>pulse</span>
+              <span style={{ color: "#8978ff" }}>.</span>
             </div>
           </div>
 
@@ -101,6 +106,7 @@ export async function GET(request: Request) {
             {compareLabel && (
               <div
                 style={{
+                  display: "flex",
                   fontSize: "16px",
                   color: "#c4b8ff",
                   background: "#25223a",
@@ -114,6 +120,7 @@ export async function GET(request: Request) {
             )}
             <div
               style={{
+                display: "flex",
                 fontSize: "16px",
                 color: "#c0c2cd",
                 background: "#171a24",
@@ -128,22 +135,13 @@ export async function GET(request: Request) {
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-          <div style={{ fontSize: "15px", letterSpacing: "0.14em", color: "#8978ff" }}>
+          <div style={{ display: "flex", fontSize: "15px", letterSpacing: "0.14em", color: "#8978ff" }}>
             OPEN SOURCE HEALTH REPORT
           </div>
-          <div style={{ fontSize: "48px", fontWeight: 700, letterSpacing: "-0.03em" }}>
+          <div style={{ display: "flex", fontSize: "48px", fontWeight: 700 }}>
             {report.repository}
           </div>
-          <div
-            style={{
-              fontSize: "22px",
-              color: "#858896",
-              maxWidth: "980px",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
+          <div style={{ display: "flex", fontSize: "22px", color: "#858896" }}>
             {description}
           </div>
         </div>
@@ -161,54 +159,76 @@ export async function GET(request: Request) {
               padding: "24px 28px",
             }}
           >
-            <div style={{ fontSize: "14px", color: "#858896", letterSpacing: "0.1em" }}>
+            <div style={{ display: "flex", fontSize: "14px", color: "#858896", letterSpacing: "0.1em" }}>
               HEALTH SCORE
             </div>
             <div style={{ display: "flex", alignItems: "baseline", gap: "8px", marginTop: "6px" }}>
               <span style={{ fontSize: "64px", fontWeight: 800, color: "#8978ff" }}>{scoreText}</span>
               <span style={{ fontSize: "22px", color: "#858896" }}>/ 100</span>
             </div>
-            <div style={{ fontSize: "18px", fontWeight: 600, color: "#58d4a0", marginTop: "4px" }}>
+            <div style={{ display: "flex", fontSize: "18px", fontWeight: 600, color: "#58d4a0", marginTop: "4px" }}>
               {statusText}
             </div>
-            <div style={{ fontSize: "15px", color: "#858896", marginTop: "4px" }}>{coverageText}</div>
+            <div style={{ display: "flex", fontSize: "15px", color: "#858896", marginTop: "4px" }}>
+              {coverageText}
+            </div>
           </div>
 
-          <div
-            style={{
-              flex: 1,
-              display: "flex",
-              flexWrap: "wrap",
-              gap: "14px",
-            }}
-          >
-            {[
-              { label: "MEDIAN FIRST RESPONSE", value: responseText },
-              { label: "PR MERGE TIME", value: prMergeText },
-              { label: "BUS FACTOR (50%)", value: busFactorText },
-              { label: "STARS", value: starsText },
-            ].map((stat) => (
-              <div
-                key={stat.label}
-                style={{
-                  width: "345px",
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "center",
-                  background: "#12151d",
-                  border: "1px solid #232631",
-                  borderRadius: "14px",
-                  padding: "18px 22px",
-                }}
-              >
-                <div style={{ fontSize: "13px", color: "#858896", letterSpacing: "0.08em" }}>
-                  {stat.label}
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "14px" }}>
+            <div style={{ display: "flex", gap: "14px", flex: 1 }}>
+              {[
+                { label: "MEDIAN FIRST RESPONSE", value: responseText },
+                { label: "PR MERGE TIME", value: prMergeText },
+              ].map((stat) => (
+                <div
+                  key={stat.label}
+                  style={{
+                    flex: 1,
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "center",
+                    background: "#12151d",
+                    border: "1px solid #232631",
+                    borderRadius: "14px",
+                    padding: "18px 22px",
+                  }}
+                >
+                  <div style={{ display: "flex", fontSize: "13px", color: "#858896", letterSpacing: "0.08em" }}>
+                    {stat.label}
+                  </div>
+                  <div style={{ display: "flex", fontSize: "32px", fontWeight: 700, marginTop: "6px" }}>
+                    {stat.value}
+                  </div>
                 </div>
-                <div style={{ fontSize: "32px", fontWeight: 700, marginTop: "6px" }}>
-                  {stat.value}
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: "14px", flex: 1 }}>
+              {[
+                { label: "BUS FACTOR (50%)", value: busFactorText },
+                { label: "STARS", value: starsText },
+              ].map((stat) => (
+                <div
+                  key={stat.label}
+                  style={{
+                    flex: 1,
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "center",
+                    background: "#12151d",
+                    border: "1px solid #232631",
+                    borderRadius: "14px",
+                    padding: "18px 22px",
+                  }}
+                >
+                  <div style={{ display: "flex", fontSize: "13px", color: "#858896", letterSpacing: "0.08em" }}>
+                    {stat.label}
+                  </div>
+                  <div style={{ display: "flex", fontSize: "32px", fontWeight: 700, marginTop: "6px" }}>
+                    {stat.value}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
       </div>
