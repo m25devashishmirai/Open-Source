@@ -12,6 +12,7 @@ import {
   KeyRound,
   LayoutDashboard,
   Moon,
+  Network,
   Plus,
   Search,
   Settings2,
@@ -57,6 +58,7 @@ const popularRepos = [
 const sectionEntries: { name: NavItem; icon: React.ReactNode }[] = [
   { name: "Overview", icon: <LayoutDashboard size={15} /> },
   { name: "Analytics", icon: <BarChart3 size={15} /> },
+  { name: "Architecture", icon: <Network size={15} /> },
   { name: "Issues", icon: <CircleHelp size={15} /> },
   { name: "Contributors", icon: <Users size={15} /> },
   { name: "Releases", icon: <GitPullRequest size={15} /> },

@@ -14,6 +14,7 @@ import {
 import Image from "next/image";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ActivityPanel } from "./activity-panel";
+import { ArchitecturePanel } from "./architecture-panel";
 import { CommandPalette } from "./command-palette";
 import { ComparePanel } from "./compare-panel";
 import { DiagnosticsPanel } from "./diagnostics-panel";
@@ -240,6 +241,10 @@ export default function Dashboard() {
               <KpiGrid analysis={analysis} />
               <DiagnosticsPanel analysis={analysis} health={health} />
               <ActivityPanel analysis={analysis} period={period} onChangePeriod={changePeriod} />
+              <ArchitecturePanel
+                repository={analysis.repository.full_name}
+                defaultBranch={analysis.repository.default_branch}
+              />
 
               <div className="two-column">
                 <IssueHealthPanel analysis={analysis} />

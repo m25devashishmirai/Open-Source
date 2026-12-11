@@ -127,3 +127,33 @@ export interface HistoricalResponsivenessPoint {
   observedReplies: number | null;
   methodology: "issue-specific-v1" | "legacy-repository-comments" | "unknown";
 }
+
+export type ArchitectureLayerId = "ui" | "api" | "core" | "data" | "tests" | "infra";
+
+export interface ArchitectureNode {
+  id: ArchitectureLayerId;
+  label: string;
+  subtitle: string;
+  fileCount: number;
+  directories: { name: string; count: number }[];
+  sampleFiles: string[];
+  tier: number;
+}
+
+export interface ArchitectureEdge {
+  from: ArchitectureLayerId;
+  to: ArchitectureLayerId;
+  label: string;
+}
+
+export interface RepositoryArchitecture {
+  repository: string;
+  defaultBranch: string;
+  totalFiles: number;
+  truncated: boolean;
+  stack: string[];
+  nodes: ArchitectureNode[];
+  edges: ArchitectureEdge[];
+  topDirectories: { name: string; count: number }[];
+  mermaid: string;
+}

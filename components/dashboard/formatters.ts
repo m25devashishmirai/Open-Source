@@ -10,6 +10,7 @@ export type ActivityView = "commits" | "issues" | "pulls" | "contributors";
 export type NavItem =
   | "Overview"
   | "Analytics"
+  | "Architecture"
   | "Contributors"
   | "Issues"
   | "Releases"

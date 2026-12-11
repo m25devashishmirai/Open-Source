@@ -9,6 +9,7 @@ import {
   GitPullRequest,
   History,
   LayoutDashboard,
+  Network,
   Settings2,
   ShieldCheck,
   Users,
@@ -22,6 +23,7 @@ export const navGroups = [
     items: [
       { name: "Overview" as const, icon: LayoutDashboard },
       { name: "Analytics" as const, icon: BarChart3 },
+      { name: "Architecture" as const, icon: Network },
       { name: "Contributors" as const, icon: Users },
       { name: "Issues" as const, icon: CircleHelp },
       { name: "Releases" as const, icon: GitPullRequest },
