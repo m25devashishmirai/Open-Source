@@ -70,6 +70,18 @@ export function IssueHealthPanel({ analysis }: { analysis: RepositoryAnalysis })
         </span>
         <strong>{analysis.issues.responseOutcomes.incomplete}</strong>
       </div>
+      <div className="unanswered-row">
+        <span>
+          <span className="unanswered-dot pr-dot" />
+          Median PR merge time · sample
+        </span>
+        <strong>
+          {formatDuration(analysis.pulls.medianMergeHours ?? null)}
+          {analysis.pulls.mergeRatePct !== null && analysis.pulls.mergeRatePct !== undefined
+            ? ` · ${analysis.pulls.mergeRatePct}% merged`
+            : ""}
+        </strong>
+      </div>
       <p className="footnote">
         First response uses the earliest human issue comment, excluding the issue author, bots, and pull
         requests. Up to 10 recent issues are checked individually (4 concurrent requests, one page each);
@@ -80,6 +92,9 @@ export function IssueHealthPanel({ analysis }: { analysis: RepositoryAnalysis })
 }
 
 export function ContributorsPanel({ analysis }: { analysis: RepositoryAnalysis }) {
+  const busFactor50 = analysis.contributors.busFactor50 ?? null;
+  const topSharePct = analysis.contributors.topSharePct ?? null;
+
   return (
     <section className="panel contributors-panel" id="contributors">
       <div className="panel-heading compact">
@@ -88,6 +103,20 @@ export function ContributorsPanel({ analysis }: { analysis: RepositoryAnalysis }
           <h2>Top contributors</h2>
         </div>
         <span className="outline-tag">TOP {analysis.contributors.top.length}</span>
+      </div>
+      <div className="response-stats">
+        <div>
+          <span>Bus factor (50%)</span>
+          <strong>
+            {busFactor50 === null ? "No data" : `${busFactor50} ${busFactor50 === 1 ? "author" : "authors"}`}
+          </strong>
+          <small>Authors for 50% of top-100 commits</small>
+        </div>
+        <div>
+          <span>Top author share</span>
+          <strong>{topSharePct === null ? "No data" : `${topSharePct}%`}</strong>
+          <small>Share of sampled contributions</small>
+        </div>
       </div>
       {analysis.contributors.top.length ? (
         <div className="contributor-list">

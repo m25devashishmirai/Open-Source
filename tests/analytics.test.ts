@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { average, hoursBetween, median } from "@/lib/analytics/metrics";
+import { average, busFactor, hoursBetween, median } from "@/lib/analytics/metrics";
 import { parseRepositoryInput, repositoryInputSchema } from "@/lib/validation/repository";
 
 describe("repository input", () => {
@@ -29,5 +29,12 @@ describe("time analytics", () => {
     expect(median([])).toBeNull();
     expect(hoursBetween("not-a-date", "2024-01-02T12:00:00Z")).toBeNull();
     expect(hoursBetween("2024-01-03T00:00:00Z", "2024-01-02T12:00:00Z")).toBeNull();
+  });
+
+  it("calculates bus factor and top contributor share", () => {
+    expect(busFactor([60, 20, 10, 10])).toEqual({ count: 1, topSharePct: 60 });
+    expect(busFactor([30, 30, 20, 20])).toEqual({ count: 2, topSharePct: 30 });
+    expect(busFactor([])).toEqual({ count: null, topSharePct: null });
+    expect(busFactor([0, -5])).toEqual({ count: null, topSharePct: null });
   });
 });

@@ -142,6 +142,8 @@ export function ComparePanel({
                   <th>FORKS</th>
                   <th>12W COMMITS</th>
                   <th>MEDIAN RESPONSE</th>
+                  <th>PR MERGE</th>
+                  <th>BUS FACTOR</th>
                   <th>CONTRIBUTORS</th>
                   <th>12M RELEASES</th>
                 </tr>
@@ -168,6 +170,8 @@ export function ComparePanel({
                         {formatNumber(item.activity.weekly.slice(-12).reduce((sum, week) => sum + week.total, 0))}
                       </td>
                       <td>{formatDuration(item.issues.medianFirstResponseHours)}</td>
+                      <td>{formatDuration(item.pulls.medianMergeHours ?? null)}</td>
+                      <td>{item.contributors.busFactor50 ?? "—"}</td>
                       <td>{item.contributors.totalSampled}</td>
                       <td>
                         {item.releases.coverage === "unavailable"

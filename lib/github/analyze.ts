@@ -1,4 +1,4 @@
-import { average, hoursBetween, median } from "@/lib/analytics/metrics";
+import { average, busFactor, hoursBetween, median } from "@/lib/analytics/metrics";
 import { githubPaginate, githubRequest } from "@/lib/github/client";
 import type {
   Contributor,
@@ -177,7 +177,15 @@ export async function analyzeRepository(
   const allReleases = releases ?? [];
   const stable = allReleases.filter((release) => !release.draft && !release.prerelease && release.published_at);
   const pullList = pulls ?? [];
+  const pullMergeTimes = pullList.flatMap((pull) => {
+    if (!pull.merged_at) return [];
+    const hours = hoursBetween(pull.created_at, pull.merged_at);
+    return hours === null ? [] : [hours];
+  });
+  const closedPullsCount = pullList.filter((pull) => pull.state === "closed").length;
+  const mergedPullsCount = pullList.filter((pull) => pull.merged_at !== null).length;
   const contributorList = contributors ?? [];
+  const contributorConcentration = busFactor(contributorList.map((person) => person.contributions));
   const weeks = weekly ?? [];
   const recentMonthSet = new Set(recentMonths());
   const commitMonths = new Map<string, Set<string>>();
@@ -232,14 +240,18 @@ export async function analyzeRepository(
     pulls: {
       sampled: pullList.length,
       open: pullList.filter((pull) => pull.state === "open").length,
-      closed: pullList.filter((pull) => pull.state === "closed").length,
-      merged: pullList.filter((pull) => pull.merged_at !== null).length,
+      closed: closedPullsCount,
+      merged: mergedPullsCount,
+      medianMergeHours: median(pullMergeTimes),
+      mergeRatePct: closedPullsCount > 0 ? Math.round((mergedPullsCount / closedPullsCount) * 100) : null,
       trend: pulls ? trendFor(pullList, (pull) => pull.created_at, (pull) => pull.merged_at) : [],
       coverage: pulls ? "sampled" : "unavailable",
     },
     contributors: {
       totalSampled: contributorList.length,
       top: contributorList.slice(0, 10),
+      busFactor50: contributorConcentration.count,
+      topSharePct: contributorConcentration.topSharePct,
       coverage: contributors ? "top-100" : "unavailable",
     },
     releases: {

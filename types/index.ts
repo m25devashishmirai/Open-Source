@@ -84,10 +84,18 @@ export interface RepositoryAnalysis {
     open: number;
     closed: number;
     merged: number;
+    medianMergeHours?: number | null;
+    mergeRatePct?: number | null;
     trend: MonthlyTrend[];
     coverage: "sampled" | "unavailable";
   };
-  contributors: { totalSampled: number; top: Contributor[]; coverage: "top-100" | "unavailable" };
+  contributors: {
+    totalSampled: number;
+    top: Contributor[];
+    busFactor50?: number | null;
+    topSharePct?: number | null;
+    coverage: "top-100" | "unavailable";
+  };
   releases: {
     items: Release[];
     totalSampled: number;
