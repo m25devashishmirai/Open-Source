@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./signature.css";
 
 const appUrl =
   process.env.NEXT_PUBLIC_APP_URL ??

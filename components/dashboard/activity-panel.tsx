@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import type { RepositoryAnalysis } from "@/types";
 import { periods, type ActivityView, type Period } from "./formatters";
+import { useReducedMotion } from "./use-reduced-motion";
 
 const chartMeta: Record<
   ActivityView,
@@ -62,6 +63,7 @@ interface ActivityPanelProps {
 }
 
 export function ActivityPanel({ analysis, period, onChangePeriod }: ActivityPanelProps) {
+  const animate = !useReducedMotion();
   const [activityView, setActivityView] = useState<ActivityView>("commits");
 
   const activityChart = useMemo(() => {
@@ -169,6 +171,8 @@ export function ActivityPanel({ analysis, period, onChangePeriod }: ActivityPane
               <Line
                 type="monotone"
                 dataKey="primary"
+                isAnimationActive={animate}
+                animationDuration={450}
                 name={chartMeta[activityView].first}
                 stroke="#8c7bff"
                 strokeWidth={2.5}
@@ -179,6 +183,8 @@ export function ActivityPanel({ analysis, period, onChangePeriod }: ActivityPane
                 <Line
                   type="monotone"
                   dataKey="secondary"
+                  isAnimationActive={animate}
+                  animationDuration={450}
                   name={chartMeta[activityView].second}
                   stroke="#58d4a0"
                   strokeWidth={2}
