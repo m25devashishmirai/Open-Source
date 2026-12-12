@@ -187,8 +187,8 @@ test("orbits and inspects repository layers using the keyboard", async ({ page }
       repository: "facebook/react", defaultBranch: "main", totalFiles: 2, truncated: false,
       stack: ["React"], topDirectories: [], mermaid: "flowchart LR",
       nodes: [
-        { id: "ui", label: "UI", subtitle: "Interface", fileCount: 1, directories: [], sampleFiles: ["app/page.tsx"], tier: 0 },
-        { id: "api", label: "API", subtitle: "Routes", fileCount: 1, directories: [], sampleFiles: ["app/api/route.ts"], tier: 1 },
+        { id: "ui", label: "UI", subtitle: "Interface", fileCount: 1, directories: [{ name: "app", count: 1 }], sampleFiles: ["app/page.tsx"], tier: 0 },
+        { id: "api", label: "API", subtitle: "Routes", fileCount: 1, directories: [{ name: "app/api", count: 1 }], sampleFiles: ["app/api/route.ts"], tier: 1 },
       ],
       edges: [{ from: "ui", to: "api", label: "requests" }],
     },
@@ -198,7 +198,7 @@ test("orbits and inspects repository layers using the keyboard", async ({ page }
   const orbit = page.getByRole("slider", { name: "Orbit angle" });
   await orbit.press("ArrowRight");
   await expect(orbit).toHaveValue("-21");
-  const layer = page.getByRole("button", { name: "API, 1 files" });
+  const layer = page.getByRole("group", { name: "3D repository directory graph" }).getByRole("button", { name: "app/api" });
   await layer.press("Enter");
   await expect(layer).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("link", { name: "app/api/route.ts" })).toBeVisible();
@@ -227,4 +227,23 @@ test("grounds assistant prompts in the report and uses the browser model when su
   await page.getByRole("textbox", { name: "Ask about this repository" }).fill("How fast?");
   await page.getByRole("button", { name: "Ask on-device AI" }).click();
   await expect(page.locator(".assistant-response")).toContainText("The current report includes sampled first-response times.");
+});
+
+test("launches the workspace from the landing page and animates the mouse cursor", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Code has a heartbeat. Find it." })).toBeVisible();
+  const morph = page.getByRole("button", { name: "Morph" });
+  await morph.click();
+  await expect(morph).toHaveAttribute("aria-pressed", "true");
+  const cursor = page.locator(".signature-cursor");
+  await page.mouse.move(350, 250);
+  await expect(cursor).toHaveAttribute("data-visible", "");
+  await page.mouse.move(550, 420, { steps: 3 });
+  await expect.poll(() => cursor.evaluate((element) =>
+    Number(new DOMMatrixReadOnly(getComputedStyle(element).transform).m41),
+  )).toBeGreaterThan(549);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(cursor).not.toHaveAttribute("data-visible", "");
+  await page.getByRole("link", { name: "Analyze a repository" }).click();
+  await expect(page.getByRole("textbox", { name: "GitHub repository" })).toBeInViewport();
 });

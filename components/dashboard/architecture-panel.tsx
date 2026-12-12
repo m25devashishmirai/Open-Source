@@ -227,7 +227,7 @@ export function ArchitecturePanel({
   const [arch, setArch] = useState<RepositoryArchitecture | null>(null);
   const [error, setError] = useState("");
   const [reloadNonce, setReloadNonce] = useState(0);
-  const [view, setView] = useState<ArchView>("flow");
+  const [view, setView] = useState<ArchView>("spatial");
   const [selectedId, setSelectedId] = useState<ArchitectureLayerId | null>(null);
   const [mermaidCopied, setMermaidCopied] = useState(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -420,7 +420,7 @@ export function ArchitecturePanel({
               <div className="arch-diagram-wrap">
                 {view === "spatial" ? (
                   <SpatialArchitecture key={arch.repository} architecture={arch}
-                    selected={activeNode?.id} onSelect={setSelectedId} />
+                    onSelect={setSelectedId} />
                 ) : (
                 <svg
                   ref={svgRef}
