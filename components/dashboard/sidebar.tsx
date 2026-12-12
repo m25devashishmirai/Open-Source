@@ -3,15 +3,14 @@
 import {
   Activity,
   BarChart3,
-  ChevronDown,
   CircleHelp,
-  Code2,
   GitPullRequest,
   History,
   LayoutDashboard,
   Network,
   Settings2,
-  ShieldCheck,
+  PanelLeftClose,
+  PanelLeftOpen,
   Users,
   X,
 } from "lucide-react";
@@ -41,6 +40,8 @@ export const navGroups = [
 
 interface SidebarProps {
   section: NavItem;
+  collapsed: boolean;
+  onToggleCollapse: () => void;
   onSelectSection: (name: NavItem) => void;
   comparisonCount: number;
   mobileMenu: boolean;
@@ -49,6 +50,8 @@ interface SidebarProps {
 
 export function Sidebar({
   section,
+  collapsed,
+  onToggleCollapse,
   onSelectSection,
   comparisonCount,
   mobileMenu,
@@ -60,7 +63,7 @@ export function Sidebar({
         <div className="brand-mark">
           <Activity size={18} strokeWidth={2.6} />
         </div>
-        <span>
+        <span className="brand-word">
           pulse<span className="brand-dot">.</span>
         </span>
         <button
@@ -71,17 +74,12 @@ export function Sidebar({
           <X size={18} />
         </button>
       </div>
-      <button className="workspace-switch" type="button">
-        <span className="workspace-avatar">
-          <Code2 size={16} />
-        </span>
-        <span className="workspace-copy">
-          <strong>Open source</strong>
-          <small>Personal workspace</small>
-        </span>
-        <ChevronDown size={15} />
+      <button className="signature-collapse icon-button" type="button"
+        aria-controls="pulse-navigation" aria-expanded={!collapsed}
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={onToggleCollapse}>
+        {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
       </button>
-      <div className="nav-groups">
+      <nav className="nav-groups" id="pulse-navigation" aria-label="Dashboard">
         {navGroups.map((group) => (
           <div className="nav-group" key={group.title}>
             <div className="nav-label">{group.title}</div>
@@ -89,6 +87,9 @@ export function Sidebar({
               <button
                 key={name}
                 type="button"
+                aria-label={name}
+                title={name}
+                aria-current={section === name ? "location" : undefined}
                 onClick={() => onSelectSection(name)}
                 className={`nav-item ${section === name ? "active" : ""}`}
               >
@@ -101,27 +102,7 @@ export function Sidebar({
             ))}
           </div>
         ))}
-      </div>
-      <div className="sidebar-bottom">
-        <div className="sidebar-tip">
-          <div className="tip-icon">
-            <ShieldCheck size={17} />
-          </div>
-          <strong>Data, with context</strong>
-          <p>Every metric includes its coverage and sampling limits.</p>
-          <button type="button" onClick={() => onSelectSection("Settings")}>
-            How scoring works <span>↗</span>
-          </button>
-        </div>
-        <button className="profile-button" type="button">
-          <div className="profile-avatar">P</div>
-          <span>
-            <strong>Project explorer</strong>
-            <small>Free plan</small>
-          </span>
-          <Settings2 size={16} />
-        </button>
-      </div>
+      </nav>
     </aside>
   );
 }

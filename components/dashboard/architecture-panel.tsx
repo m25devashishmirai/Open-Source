@@ -21,7 +21,9 @@ import type {
 import { NoData } from "./activity-panel";
 import { getSessionGitHubToken } from "./formatters";
 
-type ArchView = "flow" | "imports" | "tree";
+import { SpatialArchitecture } from "./spatial-architecture";
+
+type ArchView = "spatial" | "flow" | "imports" | "tree";
 
 const nodeCoords: Record<ArchitectureLayerId, { x: number; y: number }> = {
   ui: { x: 24, y: 30 },
@@ -320,9 +322,14 @@ export function ArchitecturePanel({
         </div>
         <div className="chart-controls">
           <div className="chart-tabs" role="group" aria-label="Architecture view">
+            <button type="button" className={view === "spatial" ? "selected" : ""}
+              aria-pressed={view === "spatial"} onClick={() => setView("spatial")}>
+              3D explorer
+            </button>
             <button
               type="button"
               className={view === "flow" ? "selected" : ""}
+              aria-pressed={view === "flow"}
               onClick={() => setView("flow")}
             >
               System flow
@@ -330,6 +337,7 @@ export function ArchitecturePanel({
             <button
               type="button"
               className={view === "imports" ? "selected" : ""}
+              aria-pressed={view === "imports"}
               onClick={() => setView("imports")}
             >
               Import graph
@@ -337,6 +345,7 @@ export function ArchitecturePanel({
             <button
               type="button"
               className={view === "tree" ? "selected" : ""}
+              aria-pressed={view === "tree"}
               onClick={() => setView("tree")}
             >
               Directory map
@@ -353,7 +362,7 @@ export function ArchitecturePanel({
                 {mermaidCopied ? <Check size={13} /> : <Copy size={13} />}
                 {mermaidCopied ? "Mermaid copied" : "Copy Mermaid"}
               </button>
-              {view !== "tree" && (
+              {(view === "flow" || view === "imports") && (
                 <button
                   type="button"
                   className="copy-report-button"
@@ -404,11 +413,15 @@ export function ArchitecturePanel({
             </div>
           )}
 
-          {view === "flow" ? (
+          {view === "flow" || view === "spatial" ? (
             arch.nodes.length === 0 ? (
               <NoData text="No standard source layers detected in the root tree." />
             ) : (
               <div className="arch-diagram-wrap">
+                {view === "spatial" ? (
+                  <SpatialArchitecture key={arch.repository} architecture={arch}
+                    selected={activeNode?.id} onSelect={setSelectedId} />
+                ) : (
                 <svg
                   ref={svgRef}
                   viewBox="0 0 880 320"
@@ -510,6 +523,7 @@ export function ArchitecturePanel({
                     );
                   })}
                 </svg>
+                )}
 
                 {activeNode && (
                   <div className="arch-inspector">

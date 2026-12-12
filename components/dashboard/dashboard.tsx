@@ -7,6 +7,9 @@ import {
   GitFork,
   Github,
   History,
+  Pause,
+  Play,
+  Sparkles,
   Search,
   ShieldCheck,
   Star,
@@ -22,6 +25,9 @@ import { formatDate, formatNumber, getSessionGitHubToken, type NavItem } from ".
 import { HealthOverview, KpiGrid } from "./health-overview";
 import { HistoricalResponsivenessPanel, ReleasesPanel } from "./history-and-releases-panels";
 import { ContributorsPanel, IssueHealthPanel } from "./issue-and-contributor-panels";
+import { ParticleWave } from "./particle-wave";
+import { RepositoryAssistant } from "./repository-assistant";
+import { useReducedMotion } from "./use-reduced-motion";
 import { Sidebar } from "./sidebar";
 import { TokenModal } from "./token-modal";
 import { Topbar } from "./topbar";
@@ -61,6 +67,9 @@ export default function Dashboard() {
 
   const [section, setSection] = useState<NavItem>("Overview");
   const [dark, setDark] = useState(true);
+  const [collapsed, setCollapsed] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const reducedMotion = useReducedMotion();
   const [mobileMenu, setMobileMenu] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [tokenModalOpen, setTokenModalOpen] = useState(false);
@@ -73,14 +82,15 @@ export default function Dashboard() {
   const handleSelectSection = useCallback((name: NavItem) => {
     setSection(name);
     setMobileMenu(false);
+    const behavior = reducedMotion ? "instant" : "smooth";
     if (name === "Compare") {
-      document.getElementById("compare")?.scrollIntoView({ behavior: "smooth" });
+      document.getElementById("compare")?.scrollIntoView({ behavior });
     } else if (name === "Overview") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo({ top: 0, behavior });
     } else {
-      document.getElementById(name.toLowerCase())?.scrollIntoView({ behavior: "smooth" });
+      document.getElementById(name.toLowerCase())?.scrollIntoView({ behavior });
     }
-  }, []);
+  }, [reducedMotion]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -94,9 +104,11 @@ export default function Dashboard() {
   }, []);
 
   return (
-    <div className={`app-shell ${dark ? "theme-dark" : "theme-light"}`}>
+    <div className={`app-shell ${dark ? "theme-dark" : "theme-light"}${collapsed ? " sidebar-collapsed" : ""}`}>
       <Sidebar
         section={section}
+        collapsed={collapsed}
+        onToggleCollapse={() => setCollapsed((value) => !value)}
         onSelectSection={handleSelectSection}
         comparisonCount={comparison.length}
         mobileMenu={mobileMenu}
@@ -115,34 +127,47 @@ export default function Dashboard() {
         />
 
         <div className="content">
-          <div className="page-heading" id="overview">
-            <div>
+          <div className="page-heading signature-hero" id="overview">
+            <div className="signature-art"><ParticleWave paused={paused} /></div>
+            {!reducedMotion && (
+              <button className="icon-button signature-playback" type="button"
+                onClick={() => setPaused((value) => !value)}
+                aria-label={paused ? "Play particle animation" : "Pause particle animation"}>
+                {paused ? <Play size={16} /> : <Pause size={16} />}
+              </button>
+            )}
+            <div className="signature-intro">
               <div className="eyebrow">
-                <span className="eyebrow-mark" /> OPEN SOURCE INTELLIGENCE
+                <span className="eyebrow-mark" /> PULSE SIGNATURE EDITION 2.0
               </div>
               <h1>Project overview</h1>
-              <p>Know the health of the software you depend on.</p>
+              <p>Explore the health and architecture of any public GitHub repository.</p>
+              <form
+                className="search-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void submitRepositorySearch();
+                }}
+              >
+                <Search size={17} />
+                <input
+                  value={repoInput}
+                  onChange={(event) => setRepoInput(event.target.value)}
+                  aria-label="GitHub repository"
+                  placeholder="owner / repository"
+                />
+                <span className="search-divider" />
+                <button type="submit" disabled={loading}>
+                  {loading ? <span className="spinner" /> : "Analyze"}
+                  <span className="search-shortcut">↵</span>
+                </button>
+              </form>
+              {analysis && (
+                <button className="signature-assistant-link" type="button" onClick={() =>
+                  document.getElementById("assistant")?.scrollIntoView({ behavior: reducedMotion ? "instant" : "smooth" })
+                }><Sparkles size={15} /> Ask Pulse</button>
+              )}
             </div>
-            <form
-              className="search-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void submitRepositorySearch();
-              }}
-            >
-              <Search size={17} />
-              <input
-                value={repoInput}
-                onChange={(event) => setRepoInput(event.target.value)}
-                aria-label="GitHub repository"
-                placeholder="owner / repository"
-              />
-              <span className="search-divider" />
-              <button type="submit" disabled={loading}>
-                {loading ? <span className="spinner" /> : "Analyze"}
-                <span className="search-shortcut">↵</span>
-              </button>
-            </form>
           </div>
 
           {error && (
@@ -266,6 +291,12 @@ export default function Dashboard() {
                 copyFeedback={copyFeedback}
                 onAddComparison={() => void addComparison()}
                 onCopyReportLink={() => void copyReportLink()}
+              />
+
+              <RepositoryAssistant
+                key={analysis.repository.full_name + analysis.analyzedAt}
+                analysis={analysis}
+                health={health}
               />
 
               <section className="methodology" id="settings">

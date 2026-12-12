@@ -169,3 +169,62 @@ test("opens command palette via quick search, escapes, and analyzes a repository
   await page.getByRole("option", { name: /Analyze vitejs\/vite/ }).click();
   await expect(page.getByRole("link", { name: "vitejs/vite" })).toBeVisible();
 });
+
+test("collapses navigation and honors the reduced-motion preference", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Pause particle animation" }).click();
+  await expect(page.getByRole("button", { name: "Play particle animation" })).toBeVisible();
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(page.getByRole("button", { name: "Expand sidebar" })).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("navigation", { name: "Dashboard" }).getByRole("button", { name: "Architecture" })).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page.getByRole("button", { name: "Play particle animation" })).toHaveCount(0);
+});
+
+test("orbits and inspects repository layers using the keyboard", async ({ page }) => {
+  await page.route("**/api/architecture/**", (route) => route.fulfill({
+    json: {
+      repository: "facebook/react", defaultBranch: "main", totalFiles: 2, truncated: false,
+      stack: ["React"], topDirectories: [], mermaid: "flowchart LR",
+      nodes: [
+        { id: "ui", label: "UI", subtitle: "Interface", fileCount: 1, directories: [], sampleFiles: ["app/page.tsx"], tier: 0 },
+        { id: "api", label: "API", subtitle: "Routes", fileCount: 1, directories: [], sampleFiles: ["app/api/route.ts"], tier: 1 },
+      ],
+      edges: [{ from: "ui", to: "api", label: "requests" }],
+    },
+  }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "3D explorer" }).click();
+  const orbit = page.getByRole("slider", { name: "Orbit angle" });
+  await orbit.press("ArrowRight");
+  await expect(orbit).toHaveValue("-21");
+  const layer = page.getByRole("button", { name: "API, 1 files" });
+  await layer.press("Enter");
+  await expect(layer).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("link", { name: "app/api/route.ts" })).toBeVisible();
+  await page.getByRole("button", { name: "System flow" }).click();
+  await expect(page.getByRole("link", { name: "app/api/route.ts" })).toBeVisible();
+});
+
+test("grounds assistant prompts in the report and uses the browser model when supported", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(globalThis, "LanguageModel", {
+      configurable: true,
+      value: {
+        availability: async () => "available",
+        create: async () => ({
+          prompt: async (input: string) => input.includes("facebook/react") && input.includes("How fast?")
+            ? "The current report includes sampled first-response times."
+            : "Missing context.",
+          destroy: () => undefined,
+        }),
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Issue responsiveness", exact: true }).click();
+  await expect(page.locator(".assistant-response")).toContainText("5 observed replies");
+  await page.getByRole("textbox", { name: "Ask about this repository" }).fill("How fast?");
+  await page.getByRole("button", { name: "Ask on-device AI" }).click();
+  await expect(page.locator(".assistant-response")).toContainText("The current report includes sampled first-response times.");
+});
