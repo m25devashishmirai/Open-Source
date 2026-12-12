@@ -7,9 +7,6 @@ import {
   GitFork,
   Github,
   History,
-  Pause,
-  Play,
-  Sparkles,
   Search,
   ShieldCheck,
   Star,
@@ -25,7 +22,8 @@ import { formatDate, formatNumber, getSessionGitHubToken, type NavItem } from ".
 import { HealthOverview, KpiGrid } from "./health-overview";
 import { HistoricalResponsivenessPanel, ReleasesPanel } from "./history-and-releases-panels";
 import { ContributorsPanel, IssueHealthPanel } from "./issue-and-contributor-panels";
-import { ParticleWave } from "./particle-wave";
+import { SignatureLanding } from "./signature-landing";
+import { SignatureCursor } from "./signature-cursor";
 import { RepositoryAssistant } from "./repository-assistant";
 import { useReducedMotion } from "./use-reduced-motion";
 import { Sidebar } from "./sidebar";
@@ -68,7 +66,6 @@ export default function Dashboard() {
   const [section, setSection] = useState<NavItem>("Overview");
   const [dark, setDark] = useState(true);
   const [collapsed, setCollapsed] = useState(false);
-  const [paused, setPaused] = useState(false);
   const reducedMotion = useReducedMotion();
   const [mobileMenu, setMobileMenu] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -86,7 +83,7 @@ export default function Dashboard() {
     if (name === "Compare") {
       document.getElementById("compare")?.scrollIntoView({ behavior });
     } else if (name === "Overview") {
-      window.scrollTo({ top: 0, behavior });
+      document.getElementById("overview")?.scrollIntoView({ behavior });
     } else {
       document.getElementById(name.toLowerCase())?.scrollIntoView({ behavior });
     }
@@ -105,6 +102,10 @@ export default function Dashboard() {
 
   return (
     <div className={`app-shell ${dark ? "theme-dark" : "theme-light"}${collapsed ? " sidebar-collapsed" : ""}`}>
+      <SignatureCursor />
+      <SignatureLanding dark={dark} onTheme={() => setDark((value) => !value)}
+        onSearch={() => setCommandPaletteOpen(true)} />
+      <div className="signature-workspace">
       <Sidebar
         section={section}
         collapsed={collapsed}
@@ -127,47 +128,24 @@ export default function Dashboard() {
         />
 
         <div className="content">
-          <div className="page-heading signature-hero" id="overview">
-            <div className="signature-art"><ParticleWave paused={paused} /></div>
-            {!reducedMotion && (
-              <button className="icon-button signature-playback" type="button"
-                onClick={() => setPaused((value) => !value)}
-                aria-label={paused ? "Play particle animation" : "Pause particle animation"}>
-                {paused ? <Play size={16} /> : <Pause size={16} />}
-              </button>
-            )}
-            <div className="signature-intro">
-              <div className="eyebrow">
-                <span className="eyebrow-mark" /> PULSE SIGNATURE EDITION 2.0
-              </div>
-              <h1>Project overview</h1>
+          <div className="page-heading workspace-heading" id="overview">
+            <div>
+              <h2>Project overview</h2>
               <p>Explore the health and architecture of any public GitHub repository.</p>
-              <form
-                className="search-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void submitRepositorySearch();
-                }}
-              >
-                <Search size={17} />
-                <input
-                  value={repoInput}
-                  onChange={(event) => setRepoInput(event.target.value)}
-                  aria-label="GitHub repository"
-                  placeholder="owner / repository"
-                />
-                <span className="search-divider" />
-                <button type="submit" disabled={loading}>
-                  {loading ? <span className="spinner" /> : "Analyze"}
-                  <span className="search-shortcut">↵</span>
-                </button>
-              </form>
-              {analysis && (
-                <button className="signature-assistant-link" type="button" onClick={() =>
-                  document.getElementById("assistant")?.scrollIntoView({ behavior: reducedMotion ? "instant" : "smooth" })
-                }><Sparkles size={15} /> Ask Pulse</button>
-              )}
             </div>
+            <form className="search-form" onSubmit={(event) => {
+              event.preventDefault();
+              void submitRepositorySearch();
+            }}>
+              <Search size={17} />
+              <input value={repoInput} onChange={(event) => setRepoInput(event.target.value)}
+                aria-label="GitHub repository" placeholder="owner / repository" />
+              <span className="search-divider" />
+              <button type="submit" disabled={loading}>
+                {loading ? <span className="spinner" /> : "Analyze"}
+                <span className="search-shortcut">↵</span>
+              </button>
+            </form>
           </div>
 
           {error && (
@@ -338,6 +316,7 @@ export default function Dashboard() {
           )}
         </div>
       </main>
+      </div>
 
       {mobileMenu && (
         <button
