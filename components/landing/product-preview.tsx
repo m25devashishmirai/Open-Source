@@ -1,14 +1,18 @@
 "use client";
 
 import { ArrowUpRight, Network, ShieldCheck, Sparkles } from "lucide-react";
-import { useState } from "react";
 
-type PreviewTab = "health" | "architecture" | "ai";
+export type PreviewTab = "health" | "architecture" | "ai";
 
 const sampleBars = [34, 52, 46, 70, 64, 82, 74, 92, 68, 88, 95, 84];
 
-export function ProductPreview({ onOpenDashboard }: { onOpenDashboard: (route: string) => void }) {
-  const [tab, setTab] = useState<PreviewTab>("health");
+interface ProductPreviewProps {
+  activeTab: PreviewTab;
+  onChangeTab: (tab: PreviewTab) => void;
+  onOpenDashboard: (route: string) => void;
+}
+
+export function ProductPreview({ activeTab: tab, onChangeTab: setTab, onOpenDashboard }: ProductPreviewProps) {
 
   return (
     <section className="landing-section landing-secondary" id="preview">

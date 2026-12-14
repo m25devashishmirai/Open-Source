@@ -121,10 +121,10 @@ export function ComparePanel({
 
   const chartSeries = useMemo(() => {
     return scoredRepos.map(({ repo, health, commits12w, releases12m }, idx) => {
-      let value = 0;
+      let value: number | null = null;
       let display = "—";
       if (chartMetric === "health") {
-        value = health.score ?? 0;
+        value = health.score;
         display = health.score === null ? "—" : `${health.score}/100`;
       } else if (chartMetric === "coverage") {
         value = health.coverage;
@@ -136,13 +136,13 @@ export function ComparePanel({
         value = repo.repository.forks_count;
         display = formatNumber(value);
       } else if (chartMetric === "commits") {
-        value = commits12w ?? 0;
+        value = commits12w;
         display = commits12w === null ? "—" : formatNumber(commits12w);
       } else if (chartMetric === "prMerge") {
-        value = Math.round(repo.pulls.medianMergeHours ?? 0);
+        value = repo.pulls.medianMergeHours == null ? null : Math.round(repo.pulls.medianMergeHours);
         display = formatDuration(repo.pulls.medianMergeHours ?? null);
       } else {
-        value = releases12m ?? 0;
+        value = releases12m;
         display = releases12m === null ? "—" : String(releases12m);
       }
       return {
@@ -153,6 +153,15 @@ export function ComparePanel({
       };
     });
   }, [chartMetric, scoredRepos]);
+
+  const plottedChartSeries = useMemo(
+    () => chartSeries.filter((item) => item.value !== null),
+    [chartSeries],
+  );
+  const unavailableChartRepos = useMemo(
+    () => chartSeries.filter((item) => item.value === null).map((item) => item.repository),
+    [chartSeries],
+  );
 
   const hasMultiple = allCompared.length >= 2;
 
@@ -520,48 +529,59 @@ export function ComparePanel({
               ))}
             </select>
           </div>
-          <div className="compare-chart-area-v2">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                layout="vertical"
-                data={chartSeries}
-                margin={{ top: 8, right: 56, left: 20, bottom: 8 }}
-              >
-                <CartesianGrid stroke="var(--chart-grid)" horizontal={false} />
-                <XAxis type="number" hide />
-                <YAxis
-                  type="category"
-                  dataKey="repository"
-                  width={150}
-                  tick={{ fill: "var(--text)", fontSize: 13 }}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <Tooltip
-                  cursor={false}
-                  content={({ active, payload }) => {
-                    if (!active || !payload?.length) return null;
-                    const item = payload[0].payload as { repository: string; display: string };
-                    return (
-                      <div className="chart-compact-tooltip">
-                        <strong>{item.repository}</strong> · {item.display}
-                      </div>
-                    );
-                  }}
-                />
-                <Bar dataKey="value" radius={[0, 8, 8, 0]} maxBarSize={30}>
-                  {chartSeries.map((entry) => (
-                    <Cell key={entry.repository} fill={entry.color} />
-                  ))}
-                  <LabelList
-                    dataKey="display"
-                    position="right"
-                    style={{ fill: "var(--subtle)", fontSize: 13, fontWeight: 600 }}
+          {plottedChartSeries.length === 0 ? (
+            <p className="compare-chart-unavailable">
+              Not enough comparable data to plot this metric for the selected repositories.
+            </p>
+          ) : (
+            <div className="compare-chart-area-v2">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  layout="vertical"
+                  data={plottedChartSeries}
+                  margin={{ top: 8, right: 56, left: 20, bottom: 8 }}
+                >
+                  <CartesianGrid stroke="var(--chart-grid)" horizontal={false} />
+                  <XAxis type="number" hide />
+                  <YAxis
+                    type="category"
+                    dataKey="repository"
+                    width={150}
+                    tick={{ fill: "var(--text)", fontSize: 13 }}
+                    tickLine={false}
+                    axisLine={false}
                   />
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+                  <Tooltip
+                    cursor={false}
+                    content={({ active, payload }) => {
+                      if (!active || !payload?.length) return null;
+                      const item = payload[0].payload as { repository: string; display: string };
+                      return (
+                        <div className="chart-compact-tooltip">
+                          <strong>{item.repository}</strong> · {item.display}
+                        </div>
+                      );
+                    }}
+                  />
+                  <Bar dataKey="value" radius={[0, 8, 8, 0]} maxBarSize={30}>
+                    {plottedChartSeries.map((entry) => (
+                      <Cell key={entry.repository} fill={entry.color} />
+                    ))}
+                    <LabelList
+                      dataKey="display"
+                      position="right"
+                      style={{ fill: "var(--subtle)", fontSize: 13, fontWeight: 600 }}
+                    />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+          {plottedChartSeries.length > 0 && unavailableChartRepos.length > 0 && (
+            <p className="compare-chart-unavailable">
+              Data unavailable for {unavailableChartRepos.join(", ")} — omitted from chart.
+            </p>
+          )}
         </div>
       )}
     </section>

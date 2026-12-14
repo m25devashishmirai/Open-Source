@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { calculateHealth } from "@/lib/scoring/health";
+import { ENABLE_HISTORY } from "@/lib/config/features";
 import { createReportUrl, parseReportSearch } from "@/lib/validation/report";
 import { parseRepositoryInput } from "@/lib/validation/repository";
 import type { HealthScore, HistoricalResponsivenessPoint, RepositoryAnalysis } from "@/types";
@@ -100,9 +101,9 @@ export function useDashboardData() {
     };
   }, [loadRepository]);
 
-  const historyRepository = analysis?.repository.full_name;
+  const historyRepository = ENABLE_HISTORY ? analysis?.repository.full_name : undefined;
   useEffect(() => {
-    if (!historyRepository) return;
+    if (!ENABLE_HISTORY || !historyRepository) return;
     let active = true;
     void fetch(`/api/history?repo=${encodeURIComponent(historyRepository)}`)
       .then(async (response) => (response.ok ? response.json() : { items: [], persistent: false }))

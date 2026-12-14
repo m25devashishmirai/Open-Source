@@ -56,13 +56,13 @@ function sampleRepo(language: string | null = "TypeScript"): RepositoryAnalysis 
 }
 
 describe("Adoption verdict", () => {
-  it("marks healthy distributed repositories as Production-ready", () => {
+  it("marks healthy distributed repositories as Strong activity", () => {
     const analysis = sampleRepo("TypeScript");
     const health: HealthScore = { score: 84, coverage: 100, metrics: [] };
     const verdict = computeAdoptionVerdict(analysis, health);
 
     expect(verdict.tier).toBe("ready");
-    expect(verdict.label).toBe("Production-ready");
+    expect(verdict.label).toBe("Strong activity");
     expect(verdict.suggestions.length).toBe(2);
     expect(verdict.suggestions).not.toContain("vitejs/vite");
   });

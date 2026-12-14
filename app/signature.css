@@ -153,11 +153,11 @@
 .signature-workspace .health-explainer > strong { font-size: 17px; }
 .signature-workspace .health-ring { width: 126px; height: 126px; }
 .signature-workspace .health-ring-inner strong { font-size: 36px; }
-.signature-workspace .health-ring-inner span { font-size: 11px; }
-.signature-workspace .breadcrumbs,
-.signature-workspace .nav-item,
+.signature-workspace .health-ring-inner span { font-size: 13px; }
+.signature-workspace .breadcrumbs { font-size: 14px; }
+.signature-workspace .nav-item { font-size: 15px; }
 .signature-workspace .search-form input,
-.signature-workspace .compare-form input,
+.signature-workspace .compare-form input { font-size: 15px; }
 .signature-workspace .repo-meta,
 .signature-workspace .unanswered-row,
 .signature-workspace .starter-issue-row,
@@ -338,7 +338,7 @@
   border-bottom-right-radius: 6px;
 }
 .floating-ai-bubble p { margin: 0; }
-.floating-ai-bubble small { display: block; margin-top: 5px; font-size: 10.5px; opacity: .75; }
+.floating-ai-bubble small { display: block; margin-top: 5px; font-size: 12px; opacity: .75; }
 .floating-ai-prompts { display: flex; flex-wrap: wrap; gap: 7px; }
 .floating-ai-prompts button {
   border: 1px solid var(--border);
@@ -346,7 +346,7 @@
   background: var(--surface-raised);
   color: var(--subtle);
   padding: 6px 12px;
-  font-size: 11.5px;
+  font-size: 13px;
   transition: border-color .15s, color .15s;
 }
 .floating-ai-prompts button:hover:not(:disabled) { border-color: var(--purple); color: var(--text); }
@@ -509,6 +509,6 @@
 @media (max-width: 430px) {
   .landing-brand svg, .landing-actions button:first-child { display: none; }
   .landing-intro h1 { font-size: clamp(48px, 12vw, 61px); }
-  .landing-metric small, .landing-caption { font-size: 9px; }
+  .landing-metric small, .landing-caption { font-size: 12px; }
   .spatial-controls > span { flex-basis: 100%; }
 }

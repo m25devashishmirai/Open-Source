@@ -88,15 +88,17 @@ test("opens dashboard, switches reporting period, and views repository analytics
 
   await page.getByRole("button", { name: "Analytics" }).click();
   await expect(page.getByRole("heading", { name: "Commit activity" })).toBeVisible();
+  await expect(page.getByText(/MongoDB/i)).toHaveCount(0);
   await page.getByRole("button", { name: "26W" }).click();
   await expect(page.getByRole("button", { name: "26W" })).toHaveClass(/selected/);
   await page.getByRole("tablist", { name: "Activity chart" }).getByRole("tab", { name: "Issues" }).click();
   await expect(page.getByRole("heading", { name: "Issue flow" })).toBeVisible();
 });
 
-test("compares repositories and handles invalid input and GitHub API failures", async ({ page }) => {
-  await page.goto("/dashboard?repo=facebook%2Freact");
+test("compares repositories on dedicated route and handles invalid input and GitHub API failures", async ({ page }) => {
+  await page.goto("/dashboard/compare?repo=facebook%2Freact");
   await expect(page.getByRole("link", { name: "facebook/react" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Compare", exact: true })).toHaveClass(/active/);
   await expect(page.getByRole("textbox", { name: "GitHub repository" })).toHaveValue("facebook/react");
   await page.getByRole("textbox", { name: "Repository to compare" }).fill("vercel/next.js");
   await page.getByRole("button", { name: "Add repository" }).click();
@@ -137,7 +139,8 @@ test("supports the compact mobile navigation and dashboard layout", async ({ pag
 });
 
 test("restores a comparison and commit period from a copied report URL", async ({ page, context }) => {
-  await page.goto("/dashboard?repo=facebook%2Freact");
+  await page.goto("/dashboard?repo=facebook%2Freact#compare");
+  await expect(page).toHaveURL(/\/dashboard\/compare/);
   await expect(page.getByRole("link", { name: "facebook/react" })).toBeVisible();
   await page.getByRole("textbox", { name: "Repository to compare" }).fill("vercel/next.js");
   await page.getByRole("button", { name: "Add repository" }).click();
@@ -151,7 +154,7 @@ test("restores a comparison and commit period from a copied report URL", async (
 
   const reportUrl = await page.evaluate(() => {
     const params = new URLSearchParams(location.search);
-    return `${location.origin}/dashboard?${params}`;
+    return `${location.origin}/dashboard/compare?${params}`;
   });
 
   const freshPage = await context.newPage();
@@ -244,9 +247,16 @@ test("grounds assistant prompts in the report and uses the browser model when su
   await expect(dialog).toContainText("The current report includes sampled first-response times.");
 });
 
-test("launches the workspace from the landing page and morphs the particle sculpture", async ({ page }) => {
+test("launches the workspace from the landing page, activates preview tabs, and morphs particles", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /Understand code\./i })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Landing navigation" }).getByRole("link", { name: "GitHub" })).toHaveCount(0);
+
+  await page.getByRole("navigation", { name: "Landing navigation" }).getByRole("link", { name: "Architecture" }).click();
+  await expect(page.getByRole("tab", { name: "Architecture" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("navigation", { name: "Landing navigation" }).getByRole("link", { name: "Pulse AI" }).click();
+  await expect(page.getByRole("tab", { name: "Pulse AI" })).toHaveAttribute("aria-selected", "true");
+
   const sculpture = page.getByRole("button", { name: /Interactive particle sculpture/i });
   await expect(sculpture).toHaveAttribute("aria-label", /Wave/);
   await sculpture.click();
@@ -264,5 +274,12 @@ test("launches the workspace from the landing page and morphs the particle sculp
 
   await page.getByRole("button", { name: /Explore dashboard/i }).click();
   await expect(page).toHaveURL(/\/dashboard/);
+  await expect(page.locator(".signature-cursor")).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "GitHub repository" })).toBeVisible();
+});
+
+test("hides floating AI launcher on the dedicated Pulse AI route", async ({ page }) => {
+  await page.goto("/dashboard/ai?repo=facebook%2Freact");
+  await expect(page.getByRole("heading", { name: /Pulse AI/i })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ask Pulse AI" })).toHaveCount(0);
 });

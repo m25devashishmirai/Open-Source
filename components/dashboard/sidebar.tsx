@@ -58,16 +58,13 @@ export function Sidebar({
     { label: "Pulse AI", route: "/dashboard/ai", icon: <Sparkles size={19} strokeWidth={1.8} /> },
     {
       label: "Compare",
-      route: "/dashboard#compare",
+      route: "/dashboard/compare",
       icon: <Activity size={19} strokeWidth={1.8} />,
       badge: comparisonCount > 0 ? comparisonCount + 1 : undefined,
     },
   ];
 
-  const isActive = (route: string) => {
-    if (route === "/dashboard#compare") return false;
-    return activePath === route;
-  };
+  const isActive = (route: string) => activePath === route;
 
   return (
     <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
