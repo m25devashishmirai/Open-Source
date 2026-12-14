@@ -3222,3 +3222,15 @@
   align-items: center;
   gap: 6px;
 }
+
+.ai-panel.ai-panel-inline {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  width: 100%;
+  max-width: 920px;
+  height: min(680px, calc(100dvh - 220px));
+  min-height: 460px;
+  box-shadow: none;
+  z-index: 1;
+}

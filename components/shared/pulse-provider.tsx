@@ -11,7 +11,11 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import type { AssistantWaveState } from "@/components/assistant/assistant-wave";
+import type { AssistantMessage } from "@/components/assistant/pulse-assistant-panel";
 import { CommandPalette } from "@/components/dashboard/command-palette";
+import { runAssistantTurn } from "@/lib/assistant/assistant-engine";
+import { assistantModelManager } from "@/lib/assistant/model-manager";
 import { ENABLE_HISTORY } from "@/lib/config/features";
 import { FloatingAssistant } from "@/components/dashboard/floating-assistant";
 import {
@@ -83,6 +87,16 @@ interface PulseContextValue {
   returnToLanding: () => void;
   registerDashboardSearch: (el: HTMLElement | null) => void;
   navigateSection: (section: NavItem) => void;
+  assistantMessages: AssistantMessage[];
+  assistantDraft: string;
+  setAssistantDraft: (value: string) => void;
+  assistantBusy: boolean;
+  assistantStatus: string;
+  assistantWaveState: AssistantWaveState;
+  submitAssistantQuestion: (rawQuestion?: string) => Promise<void>;
+  stopAssistantGeneration: () => void;
+  regenerateAssistantLast: () => void;
+  clearAssistantConversation: () => void;
 }
 
 const PulseContext = createContext<PulseContextValue | null>(null);
@@ -169,6 +183,31 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
   const transitionTimer = useRef<number | null>(null);
   const analysisRef = useRef<RepositoryAnalysis | null>(null);
   const comparisonLenRef = useRef(0);
+
+  // Shared Pulse AI conversation state across Floating & /dashboard/ai
+  const [assistantConversations, setAssistantConversations] = useState<
+    Record<string, AssistantMessage[]>
+  >({});
+  const [assistantDraft, setAssistantDraft] = useState("");
+  const [assistantBusy, setAssistantBusy] = useState(false);
+  const [assistantStatus, setAssistantStatus] = useState("");
+  const [assistantWaveState, setAssistantWaveState] = useState<AssistantWaveState>("idle");
+  const assistantAbortRef = useRef<AbortController | null>(null);
+  const assistantReqSeqRef = useRef(0);
+  const assistantRepoKey = analysis?.repository.full_name.toLowerCase() ?? "__none__";
+  const assistantMessages = useMemo(
+    () => assistantConversations[assistantRepoKey] ?? [],
+    [assistantConversations, assistantRepoKey],
+  );
+
+  useEffect(() => {
+    // Abort in-flight request & release model session when active repository changes or unmounts
+    return () => {
+      assistantAbortRef.current?.abort();
+      assistantAbortRef.current = null;
+      assistantModelManager.releaseSession();
+    };
+  }, [assistantRepoKey]);
 
   useEffect(() => {
     analysisRef.current = analysis;
@@ -565,6 +604,134 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
       ? historyResult
       : null;
 
+  const stopAssistantGeneration = useCallback(() => {
+    assistantReqSeqRef.current += 1;
+    assistantAbortRef.current?.abort();
+    assistantAbortRef.current = null;
+    setAssistantConversations((prev) => {
+      const list = prev[assistantRepoKey] ?? [];
+      if (!list.some((m) => m.streaming)) return prev;
+      return {
+        ...prev,
+        [assistantRepoKey]: list.map((m) => (m.streaming ? { ...m, streaming: false } : m)),
+      };
+    });
+    setAssistantBusy(false);
+    setAssistantStatus("");
+    setAssistantWaveState("idle");
+  }, [assistantRepoKey]);
+
+  const clearAssistantConversation = useCallback(() => {
+    stopAssistantGeneration();
+    assistantModelManager.releaseSession();
+    setAssistantConversations((prev) => ({
+      ...prev,
+      [assistantRepoKey]: [],
+    }));
+  }, [assistantRepoKey, stopAssistantGeneration]);
+
+  const submitAssistantQuestion = useCallback(
+    async (rawQuestion?: string) => {
+      const promptText = (rawQuestion ?? assistantDraft).trim();
+      if (!promptText || assistantAbortRef.current) return;
+
+      const targetRepoKey = assistantRepoKey;
+      const reqSeq = ++assistantReqSeqRef.current;
+      const userMsgId = `u-${Date.now()}-${reqSeq}`;
+      const assistantMsgId = `a-${Date.now()}-${reqSeq}`;
+
+      if (!rawQuestion) setAssistantDraft("");
+
+      const existingHistory = assistantConversations[targetRepoKey] ?? [];
+      setAssistantConversations((prev) => ({
+        ...prev,
+        [targetRepoKey]: [
+          ...(prev[targetRepoKey] ?? []),
+          { id: userMsgId, role: "user", text: promptText },
+        ],
+      }));
+
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 30_000);
+      assistantAbortRef.current = controller;
+
+      let pendingStreamText: string | null = null;
+      let streamFlushTimer: number | null = null;
+
+      const upsertAssistantMsg = (text: string, streaming: boolean) => {
+        if (assistantReqSeqRef.current !== reqSeq) return;
+        setAssistantConversations((prev) => {
+          const list = prev[targetRepoKey] ?? [];
+          const exists = list.some((m) => m.id === assistantMsgId);
+          return {
+            ...prev,
+            [targetRepoKey]: exists
+              ? list.map((m) => (m.id === assistantMsgId ? { ...m, text, streaming } : m))
+              : [...list, { id: assistantMsgId, role: "assistant", text, streaming }],
+          };
+        });
+      };
+
+      try {
+        const result = await runAssistantTurn({
+          question: promptText,
+          analysis,
+          health,
+          period,
+          recentTurns: existingHistory.slice(-4).map((m) => ({ role: m.role, text: m.text })),
+          signal: controller.signal,
+          onStatus: (status) => {
+            if (assistantReqSeqRef.current !== reqSeq) return;
+            if (status) {
+              setAssistantBusy(true);
+              setAssistantWaveState("thinking");
+              setAssistantStatus(status);
+            } else {
+              setAssistantStatus("");
+            }
+          },
+          onStreamChunk: (accumulated) => {
+            if (assistantReqSeqRef.current !== reqSeq) return;
+            setAssistantBusy(true);
+            setAssistantWaveState("responding");
+            pendingStreamText = accumulated;
+            if (streamFlushTimer === null) {
+              streamFlushTimer = window.requestAnimationFrame(() => {
+                streamFlushTimer = null;
+                if (pendingStreamText !== null) {
+                  upsertAssistantMsg(pendingStreamText, true);
+                }
+              });
+            }
+          },
+        });
+
+        if (streamFlushTimer !== null) {
+          window.cancelAnimationFrame(streamFlushTimer);
+          streamFlushTimer = null;
+        }
+
+        if (!result.aborted && assistantReqSeqRef.current === reqSeq && result.text) {
+          upsertAssistantMsg(result.text, false);
+        }
+      } finally {
+        window.clearTimeout(timeout);
+        if (assistantReqSeqRef.current === reqSeq) {
+          assistantAbortRef.current = null;
+          setAssistantBusy(false);
+          setAssistantStatus("");
+          setAssistantWaveState("idle");
+        }
+      }
+    },
+    [analysis, assistantConversations, assistantDraft, assistantRepoKey, health, period],
+  );
+
+  const regenerateAssistantLast = useCallback(() => {
+    const lastUser = [...assistantMessages].reverse().find((m) => m.role === "user");
+    if (lastUser) void submitAssistantQuestion(lastUser.text);
+  }, [assistantMessages, submitAssistantQuestion]);
+
   const value: PulseContextValue = {
     dark,
     toggleTheme: () => setDark((prev) => !prev),
@@ -602,6 +769,16 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
     returnToLanding,
     registerDashboardSearch,
     navigateSection,
+    assistantMessages,
+    assistantDraft,
+    setAssistantDraft,
+    assistantBusy,
+    assistantStatus,
+    assistantWaveState,
+    submitAssistantQuestion,
+    stopAssistantGeneration,
+    regenerateAssistantLast,
+    clearAssistantConversation,
   };
 
   return (
