@@ -93,7 +93,13 @@ export function DashboardShell({
         <div className="content">
           <div className="page-heading workspace-heading" id="overview">
             <div>
-              <h2>{title}</h2>
+              <div className="workspace-eyebrow">
+                <i aria-hidden="true" /> REPOSITORY INTELLIGENCE
+              </div>
+              <h2>
+                {title.split(" ").slice(0, -1).join(" ")}{" "}
+                <span>{title.split(" ").at(-1)}.</span>
+              </h2>
               <p>{description}</p>
             </div>
             <RepositorySearch

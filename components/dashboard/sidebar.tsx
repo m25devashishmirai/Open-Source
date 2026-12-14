@@ -72,10 +72,7 @@ export function Sidebar({
 
   return (
     <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
-      <div
-        className="brand"
-        style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}
-      >
+      <div className="sidebar-brand-row">
         <PulseLogo
           compact={collapsed}
           onClick={(event) => {
@@ -83,6 +80,15 @@ export function Sidebar({
             onReturnHome();
           }}
         />
+        <button
+          type="button"
+          className="icon-button signature-collapse"
+          onClick={onToggleCollapse}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        >
+          {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+        </button>
         <button
           className="mobile-close icon-button"
           type="button"
@@ -92,16 +98,6 @@ export function Sidebar({
           <X size={18} />
         </button>
       </div>
-
-      <button
-        type="button"
-        className="icon-button signature-collapse"
-        onClick={onToggleCollapse}
-        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-      >
-        {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-      </button>
 
       <div className="nav-groups">
         <div className="nav-group">
@@ -115,7 +111,7 @@ export function Sidebar({
                 onNavigate(item.route);
                 onCloseMobileMenu();
               }}
-              className={`nav-item ${isActive(item.route) ? "active" : ""}`}
+              className={`nav-item ${isActive(item.route) ? "active" : ""} ${item.label === "Pulse AI" ? "nav-item-ai" : ""}`}
             >
               {item.icon}
               <span>{item.label}</span>
@@ -134,7 +130,7 @@ export function Sidebar({
                 onNavigate(item.route);
                 onCloseMobileMenu();
               }}
-              className={`nav-item ${isActive(item.route) ? "active" : ""}`}
+              className={`nav-item ${isActive(item.route) ? "active" : ""} ${item.label === "Pulse AI" ? "nav-item-ai" : ""}`}
             >
               {item.icon}
               <span>{item.label}</span>

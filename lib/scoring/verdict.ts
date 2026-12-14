@@ -48,13 +48,17 @@ export function computeAdoptionVerdict(
   const commits12w = analysis.activity.weekly.slice(-12).reduce((sum, w) => sum + w.total, 0);
   const busFactor = analysis.contributors.busFactor50;
   const score = health.score;
+  const availableSignals = health.metrics.filter((metric) => metric.score !== null).length;
   const suggestions = suggestAlternatives(analysis);
 
-  if (score === null) {
+  if (score === null || health.coverage < 50) {
     return {
       tier: "caution",
-      label: "Insufficient signal",
-      summary: "Not enough public activity signals to issue a confident adoption verdict.",
+      label: "Limited data available",
+      summary:
+        score === null
+          ? "Not enough public activity signals to issue a confident adoption verdict."
+          : `Score based on ${availableSignals} of 6 weighted signals (${health.coverage}% coverage). More repository data is needed for a reliable assessment.`,
       suggestions,
     };
   }

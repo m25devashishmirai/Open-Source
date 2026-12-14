@@ -32,9 +32,9 @@ export function ParticleWave({ paused, morphed }: { paused: boolean; morphed: bo
       const angle = angleRef.current + pointer;
       const sin = Math.sin(angle);
       const cos = Math.cos(angle);
-      const scale = Math.min(width * 0.29, height * 0.46);
+      const scale = Math.min(width * 0.34, height * 0.43);
       for (let color = 0; color < 3; color++) {
-        context.fillStyle = ["#7360d9", "#ac98ff", "#ddff71"][color];
+        context.fillStyle = ["#7360d9", "#ac98ff", "#c3f73a"][color];
         context.beginPath();
         for (let index = stride === 1 ? 0 : color % stride; index < points.length; index += stride) {
           const band = index % 13 === 0 ? 2 : index % 5 < 2 ? 0 : 1;
@@ -46,12 +46,12 @@ export function ParticleWave({ paused, morphed }: { paused: boolean; morphed: bo
           const worldX = x * (1 - morph) + Math.cos(radialAngle) * ring * morph;
           const worldZ = z * (1 - morph) + Math.sin(radialAngle) * ring * morph;
           const depth = worldX * sin + worldZ * cos;
-          const wave = Math.sin(x * 4.8 + z * 2 + angle) * 0.36 * (1 - morph)
-            + Math.sin(z * Math.PI) * 0.46 * morph;
+          const wave = Math.sin(x * 4.8 + z * 2 + angle) * 0.34 * (1 - morph)
+            + Math.sin(z * Math.PI) * 0.42 * morph;
           const perspective = 1 / (1 + depth * 0.23);
           const left = width / 2 + (worldX * cos - worldZ * sin) * scale * perspective;
-          const top = height * 0.48 + (wave + depth * 0.38) * scale * perspective;
-          const size = (color === 2 ? 2.2 : 1.5) * perspective;
+          const top = height * 0.5 + (wave + depth * 0.36) * scale * perspective;
+          const size = (color === 2 ? 2.3 : 1.55) * perspective;
           context.moveTo(left + size, top);
           context.arc(left, top, size, 0, Math.PI * 2);
         }

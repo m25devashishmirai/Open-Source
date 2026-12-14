@@ -78,6 +78,22 @@ describe("Adoption verdict", () => {
     expect(verdict.suggestions).toEqual(["fastapi/fastapi", "pallets/flask"]);
   });
 
+  it("marks low-coverage scores as Limited data available", () => {
+    const analysis = sampleRepo("TypeScript");
+    const health: HealthScore = {
+      score: 99,
+      coverage: 15,
+      metrics: [
+        { key: "engagement", label: "Community engagement", score: 99, weight: 0.15, explanation: "Stars" },
+      ],
+    };
+    const verdict = computeAdoptionVerdict(analysis, health);
+
+    expect(verdict.tier).toBe("caution");
+    expect(verdict.label).toBe("Limited data available");
+    expect(verdict.summary).toContain("1 of 6 weighted signals");
+  });
+
   it("flags low score or stalled commits as risk", () => {
     const analysis = sampleRepo("Go");
     analysis.activity.weekly = [{ week: 1700000000, total: 0, days: [0, 0, 0, 0, 0, 0, 0] }];

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Diamond } from "lucide-react";
+import { ArrowRight, Diamond, Pause, Play, Waves } from "lucide-react";
 import { useRef, useState } from "react";
 import { ParticleWave } from "@/components/dashboard/particle-wave";
 import { useReducedMotion } from "@/components/dashboard/use-reduced-motion";
@@ -42,7 +42,7 @@ export function HeroSection({
   }
 
   return (
-    <section className="landing-section">
+    <section className="landing-section landing-hero-section">
       <div className="landing-hero-grid">
         <div className="landing-hero-copy">
           <span className="landing-badge">
@@ -101,25 +101,49 @@ export function HeroSection({
           </div>
         </div>
 
-        <div className="landing-sculpture-card">
-          <ParticleWave paused={paused} morphed={morphed || intent} />
-          <div className="landing-sculpture-meta">
-            <span>1,200 live particles · Iris &amp; Lime</span>
-            <div style={{ display: "flex", gap: 6 }}>
+        <div className="landing-sculpture-column">
+          <div className="landing-sculpture-stage">
+            <ParticleWave paused={paused} morphed={morphed || intent} />
+          </div>
+
+          <div className="sculpture-dock-wrap">
+            <div className="sculpture-dock" role="toolbar" aria-label="Particle sculpture controls">
               <button
                 type="button"
-                aria-pressed={morphed}
-                onClick={() => setMorphed((prev) => !prev)}
+                className="dock-pill"
+                data-active={!morphed ? "true" : undefined}
+                onClick={() => setMorphed(false)}
+                title="Wave geometry"
               >
-                <Diamond size={11} style={{ display: "inline", marginRight: 4 }} />
-                Morph
+                <Waves size={13} />
+                <span>Wave</span>
+              </button>
+              <button
+                type="button"
+                className="dock-pill"
+                aria-pressed={morphed}
+                data-active={morphed ? "true" : undefined}
+                onClick={() => setMorphed((prev) => !prev)}
+                title="Morph particle geometry"
+              >
+                <Diamond size={13} />
+                <span>Morph</span>
               </button>
               {!reducedMotion && (
-                <button type="button" onClick={() => setPaused((prev) => !prev)}>
-                  {paused ? "Play" : "Pause"}
+                <button
+                  type="button"
+                  className="dock-pill"
+                  aria-pressed={paused}
+                  data-active={paused ? "true" : undefined}
+                  onClick={() => setPaused((prev) => !prev)}
+                  title={paused ? "Resume animation" : "Pause animation"}
+                >
+                  {paused ? <Play size={13} /> : <Pause size={13} />}
+                  <span>{paused ? "Play" : "Pause"}</span>
                 </button>
               )}
             </div>
+            <span className="sculpture-caption">1,200 particles · Interactive</span>
           </div>
         </div>
       </div>
