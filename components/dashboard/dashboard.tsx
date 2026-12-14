@@ -18,6 +18,7 @@ import { ArchitecturePanel } from "./architecture-panel";
 import { CommandPalette } from "./command-palette";
 import { ComparePanel } from "./compare-panel";
 import { DiagnosticsPanel } from "./diagnostics-panel";
+import { FloatingAssistant } from "./floating-assistant";
 import { formatDate, formatNumber, getSessionGitHubToken, type NavItem } from "./formatters";
 import { HealthOverview, KpiGrid } from "./health-overview";
 import { HistoricalResponsivenessPanel, ReleasesPanel } from "./history-and-releases-panels";
@@ -360,6 +361,8 @@ export default function Dashboard() {
           onTokenChange={() => window.dispatchEvent(new Event("pulse-token-change"))}
         />
       )}
+
+      <FloatingAssistant analysis={analysis} health={health} />
     </div>
   );
 }
