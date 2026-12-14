@@ -5,104 +5,156 @@ import {
   BarChart3,
   CircleHelp,
   GitPullRequest,
-  History,
+  Home,
   LayoutDashboard,
   Network,
-  Settings2,
   PanelLeftClose,
   PanelLeftOpen,
+  Settings2,
+  Sparkles,
   Users,
   X,
 } from "lucide-react";
-import type { NavItem } from "./formatters";
+import { PulseLogo } from "@/components/shared/pulse-logo";
 
-export const navGroups = [
-  {
-    title: "WORKSPACE",
-    items: [
-      { name: "Overview" as const, icon: LayoutDashboard },
-      { name: "Analytics" as const, icon: BarChart3 },
-      { name: "Architecture" as const, icon: Network },
-      { name: "Contributors" as const, icon: Users },
-      { name: "Issues" as const, icon: CircleHelp },
-      { name: "Releases" as const, icon: GitPullRequest },
-    ],
-  },
-  {
-    title: "TOOLS",
-    items: [
-      { name: "Compare" as const, icon: Activity },
-      { name: "History" as const, icon: History },
-      { name: "Settings" as const, icon: Settings2 },
-    ],
-  },
-];
+export interface SidebarNavItem {
+  label: string;
+  route: string;
+  icon: React.ReactNode;
+  badge?: number;
+}
 
 interface SidebarProps {
-  section: NavItem;
+  activePath: string;
   collapsed: boolean;
   onToggleCollapse: () => void;
-  onSelectSection: (name: NavItem) => void;
+  onNavigate: (route: string) => void;
+  onReturnHome: () => void;
   comparisonCount: number;
   mobileMenu: boolean;
   onCloseMobileMenu: () => void;
 }
 
 export function Sidebar({
-  section,
+  activePath,
   collapsed,
   onToggleCollapse,
-  onSelectSection,
+  onNavigate,
+  onReturnHome,
   comparisonCount,
   mobileMenu,
   onCloseMobileMenu,
 }: SidebarProps) {
+  const workspaceItems: SidebarNavItem[] = [
+    { label: "Overview", route: "/dashboard", icon: <LayoutDashboard size={17} strokeWidth={1.8} /> },
+    { label: "Analytics", route: "/dashboard/analytics", icon: <BarChart3 size={17} strokeWidth={1.8} /> },
+    { label: "Architecture", route: "/dashboard/architecture", icon: <Network size={17} strokeWidth={1.8} /> },
+    { label: "Contributors", route: "/dashboard/contributors", icon: <Users size={17} strokeWidth={1.8} /> },
+    { label: "Issues", route: "/dashboard/issues", icon: <CircleHelp size={17} strokeWidth={1.8} /> },
+    { label: "Releases", route: "/dashboard/releases", icon: <GitPullRequest size={17} strokeWidth={1.8} /> },
+  ];
+
+  const toolItems: SidebarNavItem[] = [
+    { label: "Pulse AI", route: "/dashboard/ai", icon: <Sparkles size={17} strokeWidth={1.8} /> },
+    {
+      label: "Compare",
+      route: "/dashboard#compare",
+      icon: <Activity size={17} strokeWidth={1.8} />,
+      badge: comparisonCount > 0 ? comparisonCount + 1 : undefined,
+    },
+    { label: "Settings", route: "/dashboard/settings", icon: <Settings2 size={17} strokeWidth={1.8} /> },
+  ];
+
+  const isActive = (route: string) => {
+    if (route === "/dashboard#compare") return false;
+    return activePath === route;
+  };
+
   return (
     <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
-      <div className="brand">
-        <div className="brand-mark">
-          <Activity size={18} strokeWidth={2.6} />
-        </div>
-        <span className="brand-word">
-          pulse<span className="brand-dot">.</span>
-        </span>
+      <div
+        className="brand"
+        style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}
+      >
+        <PulseLogo
+          compact={collapsed}
+          onClick={(event) => {
+            event.preventDefault();
+            onReturnHome();
+          }}
+        />
         <button
           className="mobile-close icon-button"
+          type="button"
           onClick={onCloseMobileMenu}
           aria-label="Close menu"
         >
           <X size={18} />
         </button>
       </div>
-      <button className="signature-collapse icon-button" type="button"
-        aria-controls="pulse-navigation" aria-expanded={!collapsed}
-        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={onToggleCollapse}>
-        {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+
+      <button
+        type="button"
+        className="icon-button signature-collapse"
+        onClick={onToggleCollapse}
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+      >
+        {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
       </button>
-      <nav className="nav-groups" id="pulse-navigation" aria-label="Dashboard">
-        {navGroups.map((group) => (
-          <div className="nav-group" key={group.title}>
-            <div className="nav-label">{group.title}</div>
-            {group.items.map(({ name, icon: Icon }) => (
-              <button
-                key={name}
-                type="button"
-                aria-label={name}
-                title={name}
-                aria-current={section === name ? "location" : undefined}
-                onClick={() => onSelectSection(name)}
-                className={`nav-item ${section === name ? "active" : ""}`}
-              >
-                <Icon size={17} strokeWidth={1.8} />
-                <span>{name}</span>
-                {name === "Compare" && comparisonCount > 0 && (
-                  <span className="nav-count">{comparisonCount + 1}</span>
-                )}
-              </button>
-            ))}
-          </div>
-        ))}
-      </nav>
+
+      <div className="nav-groups">
+        <div className="nav-group">
+          <div className="nav-label">WORKSPACE</div>
+          {workspaceItems.map((item) => (
+            <button
+              key={item.route}
+              type="button"
+              title={collapsed ? item.label : undefined}
+              onClick={() => {
+                onNavigate(item.route);
+                onCloseMobileMenu();
+              }}
+              className={`nav-item ${isActive(item.route) ? "active" : ""}`}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="nav-group">
+          <div className="nav-label">TOOLS</div>
+          {toolItems.map((item) => (
+            <button
+              key={item.route}
+              type="button"
+              title={collapsed ? item.label : undefined}
+              onClick={() => {
+                onNavigate(item.route);
+                onCloseMobileMenu();
+              }}
+              className={`nav-item ${isActive(item.route) ? "active" : ""}`}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+              {item.badge && <span className="nav-count">{item.badge}</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="sidebar-bottom">
+        <button
+          type="button"
+          className="nav-item"
+          title={collapsed ? "Landing page" : undefined}
+          onClick={onReturnHome}
+        >
+          <Home size={17} strokeWidth={1.8} />
+          <span>Landing page</span>
+        </button>
+      </div>
     </aside>
   );
 }
