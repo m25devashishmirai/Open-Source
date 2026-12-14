@@ -1,10 +1,10 @@
 "use client";
 
-import { Bell, KeyRound, Menu, Moon, Search, Sun } from "lucide-react";
-import type { NavItem } from "./formatters";
+import { KeyRound, Menu, Search } from "lucide-react";
+import { ThemeToggle } from "@/components/shared/theme-toggle";
 
 interface TopbarProps {
-  section: NavItem;
+  sectionLabel: string;
   dark: boolean;
   hasSessionToken: boolean;
   onToggleTheme: () => void;
@@ -14,7 +14,7 @@ interface TopbarProps {
 }
 
 export function Topbar({
-  section,
+  sectionLabel,
   dark,
   hasSessionToken,
   onToggleTheme,
@@ -35,7 +35,7 @@ export function Topbar({
       <div className="breadcrumbs">
         <span>Workspace</span>
         <span className="crumb-slash">/</span>
-        <strong>{section}</strong>
+        <strong>{sectionLabel}</strong>
       </div>
       <div className="top-actions">
         <button
@@ -61,18 +61,7 @@ export function Topbar({
         <span className="status-indicator">
           <i /> GitHub API connected
         </span>
-        <button className="icon-button" type="button" aria-label="Notifications">
-          <Bell size={17} />
-        </button>
-        <button
-          className="icon-button theme-toggle"
-          type="button"
-          onClick={onToggleTheme}
-          aria-label="Toggle theme"
-        >
-          {dark ? <Sun size={17} /> : <Moon size={17} />}
-        </button>
-        <div className="top-avatar">P</div>
+        <ThemeToggle dark={dark} onToggle={onToggleTheme} className="icon-button theme-toggle" />
       </div>
     </header>
   );

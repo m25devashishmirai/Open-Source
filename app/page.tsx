@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Dashboard from "@/components/dashboard/dashboard";
+import { LandingPage } from "@/components/landing/landing-page";
 import { createReportUrl, parseReportSearch } from "@/lib/validation/report";
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -27,10 +27,12 @@ export async function generateMetadata({
 
   const title = report.comparisons.length
     ? `${report.repository} vs ${report.comparisons.join(" vs ")} — Pulse`
-    : `${report.repository} — Pulse Open-Source Health`;
+    : report.specified
+      ? `${report.repository} — Pulse Open-Source Health`
+      : "Pulse — Open-source project health";
   const description = report.comparisons.length
     ? `Compare ${report.repository} with ${report.comparisons.join(", ")} across commit activity, issue responsiveness, bus factor, and releases.`
-    : `Inspect ${report.repository} health score, median issue response time, PR merge velocity, bus factor, and release cadence.`;
+    : `Explore repository health, visualize software architecture, and uncover meaningful insights with AI-powered analysis.`;
 
   return {
     title,
@@ -59,5 +61,5 @@ export async function generateMetadata({
 }
 
 export default function Home() {
-  return <Dashboard />;
+  return <LandingPage />;
 }
