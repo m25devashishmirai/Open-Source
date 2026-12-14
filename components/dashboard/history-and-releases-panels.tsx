@@ -1,7 +1,7 @@
 "use client";
 
-import { BookOpen, Check, ChevronDown, GitPullRequest } from "lucide-react";
-import { useState } from "react";
+import { Check, ChevronRight, Copy, ExternalLink } from "lucide-react";
+import { useMemo, useState } from "react";
 import {
   CartesianGrid,
   Line,
@@ -11,7 +11,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { HistoricalResponsivenessPoint, RepositoryAnalysis } from "@/types";
+import { AssistantMarkdown } from "@/components/assistant/assistant-markdown";
+import type { HistoricalResponsivenessPoint, Release, RepositoryAnalysis } from "@/types";
 import { NoData } from "./activity-panel";
 import { formatDate, formatDuration } from "./formatters";
 
@@ -26,13 +27,12 @@ export function HistoricalResponsivenessPanel({
 }: HistoricalResponsivenessPanelProps) {
   return (
     <section className="panel history-panel" aria-labelledby="responsiveness-history-title">
-      <div className="panel-heading compact">
+      <div className="panel-head-clean">
         <div>
-          <div className="eyebrow">LONGITUDINAL VIEW</div>
           <h2 id="responsiveness-history-title">Historical responsiveness</h2>
           <p>Median first-response time in saved analysis snapshots.</p>
         </div>
-        <span className="outline-tag">{historyItems.length} SNAPSHOTS</span>
+        <span className="panel-sub-count">{historyItems.length} snapshots</span>
       </div>
       {historyItems.length === 0 ? (
         <NoData
@@ -71,14 +71,14 @@ export function HistoricalResponsivenessPanel({
                     tickFormatter={(value: string) =>
                       new Date(value).toLocaleDateString("en", { month: "short", day: "numeric" })
                     }
-                    tick={{ fill: "var(--muted)", fontSize: 10 }}
+                    tick={{ fill: "var(--muted)", fontSize: 12 }}
                     tickLine={false}
                     axisLine={false}
                     minTickGap={30}
                   />
                   <YAxis
                     tickFormatter={(value: number) => formatDuration(value)}
-                    tick={{ fill: "var(--muted)", fontSize: 10 }}
+                    tick={{ fill: "var(--muted)", fontSize: 12 }}
                     tickLine={false}
                     axisLine={false}
                   />
@@ -110,7 +110,7 @@ export function HistoricalResponsivenessPanel({
                     type="monotone"
                     dataKey="medianFirstResponseHours"
                     name="Median first response (hours)"
-                    stroke="#8c7bff"
+                    stroke="var(--purple)"
                     strokeWidth={2.5}
                     dot={{ r: 4 }}
                     connectNulls={false}
@@ -139,8 +139,17 @@ export function HistoricalResponsivenessPanel({
   );
 }
 
+function formatLongDate(value: string | null): string {
+  if (!value) return "Undated";
+  const parsed = new Date(value);
+  if (!Number.isFinite(parsed.getTime())) return "Undated";
+  return parsed.toLocaleDateString("en", { month: "long", day: "numeric", year: "numeric" });
+}
+
 export function ReleasesPanel({ analysis }: { analysis: RepositoryAnalysis }) {
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [copiedTag, setCopiedTag] = useState<string | null>(null);
+
   const stableReleaseDates = analysis.releases.items
     .filter((release) => !release.draft && !release.prerelease && release.published_at)
     .map((release) => new Date(release.published_at as string).getTime())
@@ -153,84 +162,146 @@ export function ReleasesPanel({ analysis }: { analysis: RepositoryAnalysis }) {
         86_400_000
       : null;
 
-  const cadenceBadge =
-    averageReleaseGap === null
+  const releases12m =
+    analysis.releases.coverage === "unavailable"
       ? null
-      : averageReleaseGap <= 21
-        ? `Ships ~every ${Math.max(1, Math.round(averageReleaseGap))}d`
-        : averageReleaseGap <= 60
-          ? `Regular · ~${Math.round(averageReleaseGap)}d`
-          : `Slow · ~${Math.round(averageReleaseGap)}d`;
+      : analysis.releases.monthly.reduce((total, item) => total + item.count, 0);
+
+  const latestId = analysis.releases.latest?.id ?? null;
+
+  const groupedByDate = useMemo(() => {
+    const groups: { dateLabel: string; items: Release[] }[] = [];
+    const byKey = new Map<string, Release[]>();
+    const sorted = [...analysis.releases.items].slice(0, 8).sort((a, b) => {
+      const ta = a.published_at ? new Date(a.published_at).getTime() : 0;
+      const tb = b.published_at ? new Date(b.published_at).getTime() : 0;
+      return tb - ta;
+    });
+
+    for (const rel of sorted) {
+      const key = formatLongDate(rel.published_at);
+      const list = byKey.get(key) ?? [];
+      list.push(rel);
+      byKey.set(key, list);
+    }
+
+    for (const [dateLabel, items] of byKey.entries()) {
+      groups.push({ dateLabel, items });
+    }
+    return groups;
+  }, [analysis.releases.items]);
 
   return (
-    <section className="panel releases-panel" id="releases">
-      <div className="panel-heading compact">
-        <div>
-          <div className="eyebrow">SHIPPING & STABILITY</div>
-          <h2>Release history</h2>
+    <section className="panel releases-panel-v2" id="releases">
+      <div className="panel-head-clean">
+        <h2>Release history</h2>
+        <a
+          className="text-link"
+          href={`${analysis.repository.html_url}/releases`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          View all releases →
+        </a>
+      </div>
+
+      <div className="release-summary-grid">
+        <div className="release-summary-box">
+          <strong>{releases12m === null ? "—" : releases12m}</strong>
+          <span>Releases in 12 months</span>
         </div>
-        <div className="report-actions">
-          {cadenceBadge && <span className="outline-tag">{cadenceBadge}</span>}
-          <a
-            className="text-link"
-            href={`${analysis.repository.html_url}/releases`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            View all releases ↗
-          </a>
+        <div className="release-summary-box">
+          <strong>
+            {averageReleaseGap === null ? "—" : `${Math.max(1, Math.round(averageReleaseGap))} days`}
+          </strong>
+          <span>Average stable release interval</span>
         </div>
       </div>
-      {analysis.releases.items.length ? (
-        <div className="release-list">
-          {analysis.releases.items.slice(0, 4).map((release, index) => {
-            const hasNotes = Boolean(release.body?.trim());
-            const isExpanded = expandedId === release.id;
+
+      {groupedByDate.length > 0 ? (
+        <div className="release-timeline">
+          {groupedByDate.map((group) => {
+            const hasLatest = group.items.some((rel) => rel.id === latestId);
             return (
-              <div key={release.id} className="release-item-wrap">
-                <div className="release-row">
-                  <div className={`release-icon ${release.prerelease ? "pre" : ""}`}>
-                    {release.draft ? <BookOpen size={16} /> : <Check size={16} />}
-                  </div>
-                  <a
-                    href={release.html_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="release-details"
-                  >
-                    <strong>{release.name || release.tag_name}</strong>
-                    <span>
-                      {release.tag_name}
-                      {release.prerelease
-                        ? " · Prerelease"
-                        : release.draft
-                          ? " · Draft"
-                          : " · Stable release"}
-                    </span>
-                  </a>
-                  <span className="release-date">{formatDate(release.published_at)}</span>
-                  {index === 0 && !release.draft && <span className="latest-tag">LATEST</span>}
-                  {hasNotes && (
-                    <button
-                      type="button"
-                      className="release-notes-toggle"
-                      onClick={() => setExpandedId(isExpanded ? null : release.id)}
-                      aria-expanded={isExpanded}
-                    >
-                      Notes
-                      <ChevronDown
-                        size={12}
-                        style={{
-                          transform: isExpanded ? "rotate(180deg)" : undefined,
-                          transition: "transform .15s",
-                        }}
-                      />
-                    </button>
-                  )}
+              <div className="release-date-group" key={group.dateLabel}>
+                <span
+                  className={`release-timeline-node ${hasLatest ? "latest" : ""}`}
+                  aria-hidden="true"
+                />
+                <div className="release-date-heading">{group.dateLabel}</div>
+                <div className="release-group-items">
+                  {group.items.map((release) => {
+                    const isLatest = release.id === latestId;
+                    const hasNotes = Boolean(release.body?.trim());
+                    const isExpanded = expandedId === release.id;
+
+                    return (
+                      <div key={release.id} className="release-entry">
+                        <div className="release-entry-row">
+                          <div className="release-entry-title">
+                            <a href={release.html_url} target="_blank" rel="noreferrer">
+                              {release.name || release.tag_name}
+                            </a>
+                            <span className="release-tag-mono">{release.tag_name}</span>
+                            {release.prerelease && (
+                              <span className="release-kind-badge pre">Prerelease</span>
+                            )}
+                            {release.draft && (
+                              <span className="release-kind-badge draft">Draft</span>
+                            )}
+                            {isLatest && <span className="release-latest-badge">Latest</span>}
+                          </div>
+
+                          <div className="release-entry-actions">
+                            {hasNotes && (
+                              <button
+                                type="button"
+                                className="release-notes-btn"
+                                aria-expanded={isExpanded}
+                                onClick={() => setExpandedId(isExpanded ? null : release.id)}
+                              >
+                                Notes
+                                <ChevronRight
+                                  size={14}
+                                  style={{
+                                    transform: isExpanded ? "rotate(90deg)" : undefined,
+                                    transition: "transform 180ms var(--ease-pulse)",
+                                  }}
+                                />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {hasNotes && isExpanded && (
+                          <div className="release-notes-accordion">
+                            <AssistantMarkdown content={release.body!.trim()} />
+                            <div className="release-notes-footer">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard.writeText(release.tag_name);
+                                  setCopiedTag(release.tag_name);
+                                  window.setTimeout(() => setCopiedTag(null), 2000);
+                                }}
+                              >
+                                {copiedTag === release.tag_name ? (
+                                  <Check size={12} />
+                                ) : (
+                                  <Copy size={12} />
+                                )}
+                                {copiedTag === release.tag_name ? "Copied" : "Copy version"}
+                              </button>
+                              <a href={release.html_url} target="_blank" rel="noreferrer">
+                                View on GitHub <ExternalLink size={12} />
+                              </a>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-                {hasNotes && isExpanded && (
-                  <pre className="release-notes-body">{release.body?.trim()}</pre>
-                )}
               </div>
             );
           })}
@@ -240,25 +311,10 @@ export function ReleasesPanel({ analysis }: { analysis: RepositoryAnalysis }) {
           text={
             analysis.releases.coverage === "unavailable"
               ? "Release data is unavailable from GitHub right now."
-              : "No releases have been published."
+              : "No releases are available for this repository."
           }
         />
       )}
-      <div className="release-summary">
-        <span>
-          <span className="release-summary-icon">
-            <GitPullRequest size={14} />
-          </span>
-          {analysis.releases.coverage === "unavailable"
-            ? "Release frequency unavailable"
-            : `${analysis.releases.monthly.reduce((total, item) => total + item.count, 0)} releases in latest 12 months · ${analysis.releases.totalSampled} sampled`}
-        </span>
-        <span>
-          Avg. stable cadence:{" "}
-          <strong>{averageReleaseGap === null ? "—" : `${averageReleaseGap.toFixed(0)} days`}</strong> · latest{" "}
-          {formatDate(analysis.releases.latest?.published_at ?? null)}
-        </span>
-      </div>
     </section>
   );
 }

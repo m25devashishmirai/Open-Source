@@ -18,6 +18,7 @@ export default function DashboardOverviewPage() {
     compareError,
     copyFeedback,
     addComparison,
+    removeComparison,
     loadBenchmarkPreset,
     copyReportLink,
     historyItems,
@@ -56,6 +57,7 @@ export default function DashboardOverviewPage() {
             compareError={compareError}
             copyFeedback={copyFeedback}
             onAddComparison={() => void addComparison()}
+            onRemoveComparison={removeComparison}
             onLoadPreset={(repos) => void loadBenchmarkPreset(repos)}
             onCopyReportLink={() => void copyReportLink()}
           />

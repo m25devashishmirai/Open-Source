@@ -70,6 +70,7 @@ interface PulseContextValue {
   loadRepository: (value: string) => Promise<RepositoryAnalysis | null>;
   selectRepository: (value: string, targetRoute?: string) => Promise<RepositoryAnalysis | null>;
   addComparison: (overrideInput?: string) => Promise<void>;
+  removeComparison: (fullName: string) => void;
   loadBenchmarkPreset: (repos: string[]) => Promise<void>;
   copyReportLink: () => Promise<void>;
   transitionPhase: TransitionPhase;
@@ -381,6 +382,21 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
     [allCompared, analysis?.repository.full_name, compareInput, comparison, pushDashboardUrl],
   );
 
+  const removeComparison = useCallback(
+    (fullName: string) => {
+      const next = comparison.filter(
+        (item) => item.repository.full_name.toLowerCase() !== fullName.toLowerCase(),
+      );
+      setComparison(next);
+      setCompareError("");
+      pushDashboardUrl(
+        analysis?.repository.full_name ?? initialRepo,
+        next.map((item) => item.repository.full_name),
+      );
+    },
+    [analysis?.repository.full_name, comparison, pushDashboardUrl],
+  );
+
   const loadBenchmarkPreset = useCallback(
     async (repos: string[]) => {
       if (!repos.length) return;
@@ -559,6 +575,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
     loadRepository,
     selectRepository,
     addComparison,
+    removeComparison,
     loadBenchmarkPreset,
     copyReportLink,
     transitionPhase,
