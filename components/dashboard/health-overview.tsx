@@ -1,7 +1,19 @@
 "use client";
 
-import { Check, CircleHelp, Clock3, Copy, GitCommitHorizontal, Plus, ShieldCheck, Users } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  CircleHelp,
+  Clock3,
+  Copy,
+  GitCommitHorizontal,
+  Plus,
+  ShieldAlert,
+  Users,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { generateDiagnostics, type DiagnosticSeverity } from "@/lib/scoring/diagnostics";
 import { computeAdoptionVerdict } from "@/lib/scoring/verdict";
 import type { HealthScore, RepositoryAnalysis } from "@/types";
 import { formatDuration, formatNumber } from "./formatters";
@@ -31,17 +43,21 @@ function useCountUp(target: number | null): number | null {
   return display;
 }
 
-function HealthRing({ health }: { health: HealthScore }) {
+function HealthRing({ health, provisional }: { health: HealthScore; provisional: boolean }) {
   const score = health.score;
   const animatedScore = useCountUp(score);
-  const radius = 56;
+  const radius = 58;
   const circumference = 2 * Math.PI * radius;
   const pct = score === null ? 0 : Math.max(0, Math.min(100, score));
   const offset = circumference * (1 - pct / 100);
 
   return (
-    <div className="health-ring-svg-wrap" role="img" aria-label={`Health score ${score ?? "unavailable"} out of 100`}>
-      <svg viewBox="0 0 132 132" className="health-ring-svg">
+    <div
+      className={`health-ring-svg-wrap ${provisional ? "provisional" : ""}`}
+      role="img"
+      aria-label={`Health score ${score ?? "unavailable"} out of 100`}
+    >
+      <svg viewBox="0 0 136 136" className="health-ring-svg">
         <defs>
           <linearGradient id="pulse-health-arc" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor="var(--purple)" />
@@ -49,24 +65,24 @@ function HealthRing({ health }: { health: HealthScore }) {
           </linearGradient>
         </defs>
         <circle
-          cx="66"
-          cy="66"
+          cx="68"
+          cy="68"
           r={radius}
           fill="none"
           stroke="var(--surface-raised)"
-          strokeWidth="9"
+          strokeWidth="8"
         />
         <circle
-          cx="66"
-          cy="66"
+          cx="68"
+          cy="68"
           r={radius}
           fill="none"
-          stroke="url(#pulse-health-arc)"
-          strokeWidth="9"
+          stroke={provisional ? "var(--muted)" : "url(#pulse-health-arc)"}
+          strokeWidth="8"
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
-          transform="rotate(-90 66 66)"
+          transform="rotate(-90 68 68)"
           className="health-ring-arc"
         />
       </svg>
@@ -79,9 +95,21 @@ function HealthRing({ health }: { health: HealthScore }) {
 }
 
 export function ScoreLabel({ score }: { score: number | null }) {
-  if (score === null) return <span className="score-pill muted">Not enough data</span>;
+  if (score === null) {
+    return (
+      <span className="score-dash" title="Not enough data">
+        —
+      </span>
+    );
+  }
   const kind = score >= 70 ? "good" : score >= 40 ? "mid" : "low";
-  return <span className={`score-pill ${kind}`}>{score}/100</span>;
+  return <span className={`score-pill ${kind}`}>{score}</span>;
+}
+
+function InsightIcon({ severity }: { severity: DiagnosticSeverity }) {
+  if (severity === "positive") return <CheckCircle2 size={14} />;
+  if (severity === "critical") return <ShieldAlert size={14} />;
+  return <AlertTriangle size={14} />;
 }
 
 export function HealthOverview({
@@ -96,14 +124,16 @@ export function HealthOverview({
   onCompareSuggested: (repo: string) => void;
 }) {
   const [badgeCopied, setBadgeCopied] = useState(false);
-  const verdict = computeAdoptionVerdict(analysis, health);
+  const verdict = useMemo(() => computeAdoptionVerdict(analysis, health), [analysis, health]);
+  const diagnostics = useMemo(() => generateDiagnostics(analysis, health), [analysis, health]);
   const availableCount = health.metrics.filter((metric) => metric.score !== null).length;
+  const provisional = health.score === null || health.coverage < 50;
 
   const statusHeadline =
     health.score === null
-      ? "Not enough data yet"
-      : health.coverage < 50
-        ? "Limited data available"
+      ? "Insufficient data"
+      : provisional
+        ? "Provisional score"
         : health.score >= 75
           ? "Looking healthy"
           : health.score >= 50
@@ -125,98 +155,106 @@ export function HealthOverview({
   }
 
   return (
-    <section className="health-overview">
-      <div className="health-main">
-        <div className="section-title-row">
-          <div>
-            <div className="eyebrow">PROJECT HEALTH</div>
-            <h2>Health score</h2>
-          </div>
-          <div className="health-header-actions">
-            <button
-              type="button"
-              className="copy-report-button"
-              onClick={() => void copyReadmeBadge()}
-              title="Copy Markdown badge for your README.md"
-            >
-              {badgeCopied ? <Check size={13} /> : <Copy size={13} />}
-              {badgeCopied ? "Badge copied" : "Copy README badge"}
-            </button>
-            <span className="heuristic-label">
-              <ShieldCheck size={14} /> Analytical heuristic
+    <section className="health-overview-3col" aria-label="Health score overview">
+      {/* Column 1: Health Score */}
+      <div className="health-col health-col-score">
+        <div className="health-col-head">
+          <h2>Health score</h2>
+          <button
+            type="button"
+            className="copy-report-button"
+            onClick={() => void copyReadmeBadge()}
+            title="Copy Markdown badge for README.md"
+          >
+            {badgeCopied ? <Check size={13} /> : <Copy size={13} />}
+            {badgeCopied ? "Copied" : "Badge"}
+          </button>
+        </div>
+
+        <div className="health-score-center">
+          <HealthRing health={health} provisional={provisional} />
+          <div className="health-score-meta">
+            <strong>{statusHeadline}</strong>
+            <span>
+              {availableCount} of 6 signals · {health.coverage}% coverage
             </span>
           </div>
-        </div>
-        <div className="health-content">
-          <HealthRing health={health} />
-          <div className="health-explainer">
-            <strong>{statusHeadline}</strong>
-            <p>
-              {health.coverage < 50
-                ? `Score based on ${availableCount} of 6 weighted signals. More repository data is needed for a reliable assessment.`
-                : `Based on ${availableCount} of 6 weighted signals. Missing data is excluded, not scored as zero.`}
-            </p>
-            <div className="confidence" title="Sum of the weights for metrics with available data.">
-              <span>Metric coverage</span>
-              <div className="confidence-track">
-                <i style={{ width: `${health.coverage}%` }} />
-              </div>
-              <b>{health.coverage}%</b>
-            </div>
-            <small className="coverage-help">Sum of weights for metrics with available data.</small>
+          <div className="confidence-track" title="Sum of weights for metrics with available data">
+            <i style={{ width: `${health.coverage}%` }} />
           </div>
-        </div>
-        <div className={`verdict-strip ${verdict.tier}`}>
-          <div className="verdict-copy">
-            <span className={`verdict-pill ${verdict.tier}`}>{verdict.label}</span>
-            <span>{verdict.summary}</span>
-          </div>
-          {verdict.suggestions.length > 0 && (
-            <div className="verdict-actions">
-              {verdict.suggestions.map((repo) => (
-                <button
-                  key={repo}
-                  type="button"
-                  className="verdict-compare-btn"
-                  onClick={() => onCompareSuggested(repo)}
-                  title={`Compare ${repositoryName} with ${repo}`}
-                >
-                  <Plus size={11} />
-                  Compare {repo.split("/")[1]}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       </div>
-      <div className="score-breakdown">
-        <div className="breakdown-header">
-          <strong>Score breakdown</strong>
-          <span>WEIGHTED METRICS</span>
+
+      {/* Column 2: Score Breakdown */}
+      <div className="health-col health-col-breakdown">
+        <div className="health-col-head">
+          <h2>Score breakdown</h2>
+          <span className="health-col-sub">Weighted heuristic</span>
         </div>
-        {health.metrics.map((metric) => (
-          <div className="metric-row" key={metric.key} title={metric.explanation}>
-            <span
-              className={`metric-dot ${
-                metric.score === null
-                  ? "unknown"
-                  : metric.score >= 70
-                    ? "green"
-                    : metric.score >= 40
-                      ? "amber"
-                      : "red"
-              }`}
-            />
-            <span className="metric-label">{metric.label}</span>
-            <div className="metric-bar">
-              <i
-                style={{ width: `${metric.score ?? 0}%` }}
-                className={metric.score !== null && metric.score >= 70 ? "green" : ""}
+
+        <div className="breakdown-rows">
+          {health.metrics.map((metric) => (
+            <div className="metric-row" key={metric.key} title={metric.explanation}>
+              <span
+                className={`metric-dot ${
+                  metric.score === null
+                    ? "unknown"
+                    : metric.score >= 70
+                      ? "green"
+                      : metric.score >= 40
+                        ? "amber"
+                        : "red"
+                }`}
               />
+              <span className="metric-label">{metric.label}</span>
+              <div className="metric-bar">
+                <i
+                  style={{ width: `${metric.score ?? 0}%` }}
+                  className={metric.score !== null && metric.score >= 70 ? "green" : ""}
+                />
+              </div>
+              <ScoreLabel score={metric.score} />
             </div>
-            <ScoreLabel score={metric.score} />
+          ))}
+        </div>
+      </div>
+
+      {/* Column 3: Repository Insights */}
+      <div className="health-col health-col-insights">
+        <div className="health-col-head">
+          <h2>Repository insights</h2>
+          <span className={`verdict-pill ${verdict.tier}`}>{verdict.label}</span>
+        </div>
+
+        <p className="insights-summary">{verdict.summary}</p>
+
+        {!provisional && diagnostics.length > 0 && (
+          <ul className="insights-list">
+            {diagnostics.slice(0, 3).map((item) => (
+              <li key={item.id} className={item.severity}>
+                <InsightIcon severity={item.severity} />
+                <span>{item.title}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {verdict.suggestions.length > 0 && (
+          <div className="verdict-actions">
+            {verdict.suggestions.map((repo) => (
+              <button
+                key={repo}
+                type="button"
+                className="verdict-compare-btn"
+                onClick={() => onCompareSuggested(repo)}
+                title={`Compare ${repositoryName} with ${repo}`}
+              >
+                <Plus size={12} />
+                Compare {repo.split("/")[1]}
+              </button>
+            ))}
           </div>
-        ))}
+        )}
       </div>
     </section>
   );
@@ -224,7 +262,7 @@ export function HealthOverview({
 
 function RealSparkline({ values, color }: { values: number[]; color: string }) {
   if (values.length < 2 || values.every((v) => v === 0)) {
-    return <span className="kpi-no-trend">No trend</span>;
+    return null;
   }
   const max = Math.max(...values, 1);
   const min = Math.min(...values, 0);
@@ -284,50 +322,65 @@ function Kpi({
 }
 
 export function KpiGrid({ analysis }: { analysis: RepositoryAnalysis }) {
+  const hasCommits = analysis.activity.weekly.length > 0;
   const commitSeries = analysis.activity.weekly.slice(-12).map((w) => w.total);
-  const issueCreatedSeries = analysis.issues.trend.slice(-8).map((t) => t.created);
+
+  const hasIssues = analysis.issues.coverage !== "unavailable";
+  const issueCreatedSeries = hasIssues ? analysis.issues.trend.slice(-8).map((t) => t.created) : [];
   const issueResolvedSeries =
-    analysis.issues.responses > 0 ? analysis.issues.trend.slice(-8).map((t) => t.resolved) : [];
-  const contributorSeries = analysis.contributors.top.slice(0, 8).map((c) => c.contributions);
+    hasIssues && analysis.issues.responses > 0
+      ? analysis.issues.trend.slice(-8).map((t) => t.resolved)
+      : [];
+
+  const hasContributors = analysis.contributors.coverage !== "unavailable";
+  const contributorSeries = hasContributors
+    ? analysis.contributors.top.slice(0, 8).map((c) => c.contributions)
+    : [];
 
   return (
     <section className="kpi-grid" aria-label="Repository key metrics">
       <Kpi
-        icon={<GitCommitHorizontal size={17} />}
-        label="Commits · 12 weeks"
-        value={formatNumber(commitSeries.reduce((sum, item) => sum + item, 0))}
+        icon={<GitCommitHorizontal size={18} />}
+        label="Commits (12 weeks)"
+        value={hasCommits ? formatNumber(commitSeries.reduce((sum, item) => sum + item, 0)) : "—"}
         detail={
-          analysis.activity.coverage === "complete"
-            ? "52 weeks available"
-            : `${analysis.activity.weekly.length} weeks available`
+          !hasCommits
+            ? "Commit statistics unavailable"
+            : analysis.activity.coverage === "complete"
+              ? "52 weeks available"
+              : `${analysis.activity.weekly.length} weeks available`
         }
         accent="blue"
         sparkValues={commitSeries}
         sparkColor="#79aaff"
       />
       <Kpi
-        icon={<Clock3 size={17} />}
+        icon={<Clock3 size={18} />}
         label="Median first response"
         value={formatDuration(analysis.issues.medianFirstResponseHours)}
-        detail={`${analysis.issues.responses} observed replies`}
+        detail={
+          !hasIssues
+            ? "Issue sample unavailable"
+            : `${analysis.issues.responses} observed replies`
+        }
         accent="violet"
         sparkValues={issueResolvedSeries}
         sparkColor="#927DFF"
       />
       <Kpi
-        icon={<CircleHelp size={17} />}
-        label="Open issues · sample"
-        value={formatNumber(analysis.issues.open)}
-        detail={`${analysis.issues.sampled} issues sampled`}
+        icon={<CircleHelp size={18} />}
+        label="Open issues (sample)"
+        value={hasIssues ? formatNumber(analysis.issues.open) : "—"}
+        detail={hasIssues ? `${analysis.issues.sampled} issues sampled` : "Issue sample unavailable"}
         accent="amber"
         sparkValues={issueCreatedSeries}
         sparkColor="#F5B851"
       />
       <Kpi
-        icon={<Users size={17} />}
+        icon={<Users size={18} />}
         label="Contributors sampled"
-        value={formatNumber(analysis.contributors.totalSampled)}
-        detail="Top contributors returned"
+        value={hasContributors ? formatNumber(analysis.contributors.totalSampled) : "—"}
+        detail={hasContributors ? "Top contributors returned" : "Contributor data unavailable"}
         accent="green"
         sparkValues={contributorSeries}
         sparkColor="#38D399"

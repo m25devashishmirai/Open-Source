@@ -46,23 +46,22 @@ export function Sidebar({
   onCloseMobileMenu,
 }: SidebarProps) {
   const workspaceItems: SidebarNavItem[] = [
-    { label: "Overview", route: "/dashboard", icon: <LayoutDashboard size={17} strokeWidth={1.8} /> },
-    { label: "Analytics", route: "/dashboard/analytics", icon: <BarChart3 size={17} strokeWidth={1.8} /> },
-    { label: "Architecture", route: "/dashboard/architecture", icon: <Network size={17} strokeWidth={1.8} /> },
-    { label: "Contributors", route: "/dashboard/contributors", icon: <Users size={17} strokeWidth={1.8} /> },
-    { label: "Issues", route: "/dashboard/issues", icon: <CircleHelp size={17} strokeWidth={1.8} /> },
-    { label: "Releases", route: "/dashboard/releases", icon: <GitPullRequest size={17} strokeWidth={1.8} /> },
+    { label: "Overview", route: "/dashboard", icon: <LayoutDashboard size={19} strokeWidth={1.8} /> },
+    { label: "Analytics", route: "/dashboard/analytics", icon: <BarChart3 size={19} strokeWidth={1.8} /> },
+    { label: "Architecture", route: "/dashboard/architecture", icon: <Network size={19} strokeWidth={1.8} /> },
+    { label: "Contributors", route: "/dashboard/contributors", icon: <Users size={19} strokeWidth={1.8} /> },
+    { label: "Issues", route: "/dashboard/issues", icon: <CircleHelp size={19} strokeWidth={1.8} /> },
+    { label: "Releases", route: "/dashboard/releases", icon: <GitPullRequest size={19} strokeWidth={1.8} /> },
   ];
 
   const toolItems: SidebarNavItem[] = [
-    { label: "Pulse AI", route: "/dashboard/ai", icon: <Sparkles size={17} strokeWidth={1.8} /> },
+    { label: "Pulse AI", route: "/dashboard/ai", icon: <Sparkles size={19} strokeWidth={1.8} /> },
     {
       label: "Compare",
       route: "/dashboard#compare",
-      icon: <Activity size={17} strokeWidth={1.8} />,
+      icon: <Activity size={19} strokeWidth={1.8} />,
       badge: comparisonCount > 0 ? comparisonCount + 1 : undefined,
     },
-    { label: "Settings", route: "/dashboard/settings", icon: <Settings2 size={17} strokeWidth={1.8} /> },
   ];
 
   const isActive = (route: string) => {
@@ -101,7 +100,7 @@ export function Sidebar({
 
       <div className="nav-groups">
         <div className="nav-group">
-          <div className="nav-label">WORKSPACE</div>
+          <div className="nav-label">Workspace</div>
           {workspaceItems.map((item) => (
             <button
               key={item.route}
@@ -111,7 +110,7 @@ export function Sidebar({
                 onNavigate(item.route);
                 onCloseMobileMenu();
               }}
-              className={`nav-item ${isActive(item.route) ? "active" : ""} ${item.label === "Pulse AI" ? "nav-item-ai" : ""}`}
+              className={`nav-item ${isActive(item.route) ? "active" : ""}`}
             >
               {item.icon}
               <span>{item.label}</span>
@@ -119,8 +118,10 @@ export function Sidebar({
           ))}
         </div>
 
+        <div className="sidebar-divider" />
+
         <div className="nav-group">
-          <div className="nav-label">TOOLS</div>
+          <div className="nav-label">Tools</div>
           {toolItems.map((item) => (
             <button
               key={item.route}
@@ -143,11 +144,23 @@ export function Sidebar({
       <div className="sidebar-bottom">
         <button
           type="button"
+          title={collapsed ? "Settings" : undefined}
+          onClick={() => {
+            onNavigate("/dashboard/settings");
+            onCloseMobileMenu();
+          }}
+          className={`nav-item ${isActive("/dashboard/settings") ? "active" : ""}`}
+        >
+          <Settings2 size={19} strokeWidth={1.8} />
+          <span>Settings</span>
+        </button>
+        <button
+          type="button"
           className="nav-item"
           title={collapsed ? "Landing page" : undefined}
           onClick={onReturnHome}
         >
-          <Home size={17} strokeWidth={1.8} />
+          <Home size={19} strokeWidth={1.8} />
           <span>Landing page</span>
         </button>
       </div>

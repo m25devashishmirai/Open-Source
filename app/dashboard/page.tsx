@@ -28,7 +28,7 @@ export default function DashboardOverviewPage() {
   return (
     <DashboardShell
       title="Project overview"
-      description="Explore the health and architecture of any public GitHub repository."
+      description="Repository health, architecture and development insights."
       sectionLabel="Overview"
     >
       {analysis && health && (

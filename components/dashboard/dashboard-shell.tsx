@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleHelp, Code2, Eye, GitFork, Github, History, Star } from "lucide-react";
+import { CircleHelp, Code2, Eye, GitFork, Github, Star } from "lucide-react";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -66,6 +66,10 @@ export function DashboardShell({
     router.push(fullUrl);
   }
 
+  const titleWords = title.split(" ");
+  const titleLead = titleWords.slice(0, -1).join(" ");
+  const titleAccent = titleWords.at(-1) ?? title;
+
   return (
     <div className="dashboard-shell">
       <Sidebar
@@ -93,12 +97,9 @@ export function DashboardShell({
         <div className="content">
           <div className="page-heading workspace-heading" id="overview">
             <div>
-              <div className="workspace-eyebrow">
-                <i aria-hidden="true" /> REPOSITORY INTELLIGENCE
-              </div>
               <h2>
-                {title.split(" ").slice(0, -1).join(" ")}{" "}
-                <span>{title.split(" ").at(-1)}.</span>
+                {titleLead ? `${titleLead} ` : ""}
+                <span>{titleAccent}.</span>
               </h2>
               <p>{description}</p>
             </div>
@@ -111,6 +112,8 @@ export function DashboardShell({
               placeholder="owner / repository"
               submitLabel="Analyze"
               loading={loading}
+              recentRepos={history}
+              onSelectRecent={(repo) => void selectRepository(repo)}
             />
           </div>
 
@@ -155,8 +158,8 @@ export function DashboardShell({
                   <Image
                     src={analysis.repository.owner.avatar_url}
                     alt=""
-                    width={38}
-                    height={38}
+                    width={48}
+                    height={48}
                     unoptimized
                     className="repo-avatar"
                   />
@@ -165,46 +168,34 @@ export function DashboardShell({
                       <a href={analysis.repository.html_url} target="_blank" rel="noreferrer">
                         {analysis.repository.full_name}
                       </a>
-                      <span className="public-badge">PUBLIC</span>
+                      <span className="public-badge">Public</span>
                     </div>
                     <p>{analysis.repository.description || "No description provided."}</p>
                   </div>
                 </div>
                 <div className="repo-meta">
-                  <span>
+                  <span title="Stars">
                     <Star size={15} />
                     {formatNumber(analysis.repository.stargazers_count)}
                   </span>
-                  <span>
+                  <span title="Forks">
                     <GitFork size={15} />
                     {formatNumber(analysis.repository.forks_count)}
                   </span>
-                  <span>
+                  <span title="Watchers">
                     <Eye size={15} />
                     {formatNumber(analysis.repository.watchers_count)}
                   </span>
-                  <span>
+                  <span title="Primary language">
                     <Code2 size={15} />
                     {analysis.repository.language ?? "—"}
                   </span>
-                  <span>
+                  <span title="License">
                     {analysis.repository.license?.spdx_id ?? analysis.repository.license?.name ?? "No license"}
                   </span>
                   <span className="repo-created">Created {formatDate(analysis.repository.created_at)}</span>
                 </div>
               </div>
-
-              {history.length > 0 && (
-                <div className="recent-searches" id="history">
-                  <History size={13} />
-                  <span>RECENT</span>
-                  {history.slice(0, 5).map((name) => (
-                    <button key={name} type="button" onClick={() => void selectRepository(name)}>
-                      {name}
-                    </button>
-                  ))}
-                </div>
-              )}
 
               {children}
 

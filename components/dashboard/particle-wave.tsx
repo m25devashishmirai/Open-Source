@@ -1,16 +1,154 @@
-import { useEffect, useRef } from "react";
+"use client";
+
+import { useEffect, useRef, useState } from "react";
 
 const PARTICLE_COUNT = 1200;
 const ROTATION_SPEED = 0.7;
-const points = Array.from({ length: PARTICLE_COUNT }, (_, index) => ({
-  x: (index % 48) / 47 * 2 - 1,
-  z: Math.floor(index / 48) / 24 * 2 - 1,
+const MORPH_DURATION_MS = 1050;
+const GEOMETRY_NAMES = [
+  "Flowing Wave",
+  "Sphere",
+  "Torus",
+  "DNA Double Helix",
+  "Spiral Galaxy",
+  "Möbius Strip",
+] as const;
+
+interface Point3D {
+  x: number;
+  y: number;
+  z: number;
+}
+
+function sampleGeometry(kind: number, index: number, total: number, timeAngle: number): Point3D {
+  const u = (index % 48) / 47;
+  const v = Math.floor(index / 48) / Math.max(1, Math.floor(total / 48));
+  const t = index / total;
+
+  switch (kind % 6) {
+    case 0: {
+      // Flowing Wave
+      const x = u * 2 - 1;
+      const z = v * 2 - 1;
+      const y = Math.sin(x * 4.5 + z * 2.1 + timeAngle) * 0.34;
+      return { x, y, z };
+    }
+    case 1: {
+      // Fibonacci Sphere
+      const phi = Math.acos(1 - 2 * ((index + 0.5) / total));
+      const theta = Math.PI * (1 + Math.sqrt(5)) * index;
+      const r = 0.92;
+      return {
+        x: r * Math.sin(phi) * Math.cos(theta),
+        y: r * Math.cos(phi),
+        z: r * Math.sin(phi) * Math.sin(theta),
+      };
+    }
+    case 2: {
+      // Torus
+      const major = 0.72;
+      const minor = 0.3;
+      const theta = u * Math.PI * 2;
+      const phi = v * Math.PI * 2;
+      return {
+        x: (major + minor * Math.cos(phi)) * Math.cos(theta),
+        y: minor * Math.sin(phi),
+        z: (major + minor * Math.cos(phi)) * Math.sin(theta),
+      };
+    }
+    case 3: {
+      // DNA Double Helix
+      const strand = index % 2 === 0 ? 0 : Math.PI;
+      const turns = t * Math.PI * 6;
+      const r = index % 9 === 0 ? (t * 2 - 1) * 0.45 : 0.48;
+      const angle = turns + strand;
+      return {
+        x: r * Math.cos(angle),
+        y: (t * 2 - 1) * 0.95,
+        z: r * Math.sin(angle),
+      };
+    }
+    case 4: {
+      // Spiral Galaxy
+      const arms = 3;
+      const arm = index % arms;
+      const radius = Math.pow(t, 0.72) * 1.05;
+      const spin = radius * 4.2 + (arm * Math.PI * 2) / arms;
+      const scatter = ((index * 37) % 100) / 100 - 0.5;
+      return {
+        x: Math.cos(spin) * radius + scatter * 0.12,
+        y: (Math.sin(radius * 3) * 0.08 + scatter * 0.14) * (1.1 - radius * 0.5),
+        z: Math.sin(spin) * radius + scatter * 0.12,
+      };
+    }
+    default: {
+      // Möbius Strip
+      const s = u * Math.PI * 2;
+      const w = (v - 0.5) * 0.52;
+      const r = 0.78 + w * Math.cos(s / 2);
+      return {
+        x: r * Math.cos(s),
+        y: w * Math.sin(s / 2) * 1.4,
+        z: r * Math.sin(s),
+      };
+    }
+  }
+}
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+const seedOffsets = Array.from({ length: PARTICLE_COUNT }, (_, i) => ({
+  dx: Math.sin(i * 12.9898) * 0.28,
+  dy: Math.cos(i * 78.233) * 0.28,
+  dz: Math.sin(i * 39.425) * 0.28,
 }));
 
-export function ParticleWave({ paused, morphed }: { paused: boolean; morphed: boolean }) {
+export function ParticleWave() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const morphRef = useRef(0);
-  const angleRef = useRef(0.5);
+  const [geometryIndex, setGeometryIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+
+  const stateRef = useRef({
+    fromKind: 0,
+    toKind: 0,
+    morphStart: 0,
+    morphProgress: 1,
+    angle: 0.4,
+    pointerX: 0,
+    pointerY: 0,
+    hovering: false,
+    paused: false,
+  });
+
+  useEffect(() => {
+    stateRef.current.paused = paused;
+  }, [paused]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      if (event.key.toLowerCase() === "p" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        setPaused((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const advanceGeometry = () => {
+    setGeometryIndex((prev) => {
+      const next = (prev + 1) % GEOMETRY_NAMES.length;
+      const s = stateRef.current;
+      s.fromKind = s.morphProgress >= 0.5 ? s.toKind : s.fromKind;
+      s.toKind = next;
+      s.morphStart = performance.now();
+      s.morphProgress = 0;
+      return next;
+    });
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -23,35 +161,54 @@ export function ParticleWave({ paused, morphed }: { paused: boolean; morphed: bo
     let visible = false;
     let frame = 0;
     let previous = 0;
-    let pointer = 0;
     let slowFrames = 0;
     let stride = 1;
 
-    const render = () => {
+    const render = (now: number) => {
       context.clearRect(0, 0, width, height);
-      const angle = angleRef.current + pointer;
-      const sin = Math.sin(angle);
-      const cos = Math.cos(angle);
-      const scale = Math.min(width * 0.34, height * 0.43);
+      const s = stateRef.current;
+
+      if (s.morphProgress < 1) {
+        const raw = reduced.matches ? 1 : Math.min(1, (now - s.morphStart) / MORPH_DURATION_MS);
+        s.morphProgress = raw;
+      }
+
+      const t = easeInOutCubic(s.morphProgress);
+      const dispersion = Math.sin(s.morphProgress * Math.PI) * (reduced.matches ? 0 : 1);
+      const angle = s.angle + s.pointerX * 0.55;
+      const tilt = s.pointerY * 0.25;
+      const sinA = Math.sin(angle);
+      const cosA = Math.cos(angle);
+      const sinT = Math.sin(tilt);
+      const cosT = Math.cos(tilt);
+      const scale = Math.min(width * 0.36, height * 0.44);
+
       for (let color = 0; color < 3; color++) {
-        context.fillStyle = ["#7360d9", "#ac98ff", "#c3f73a"][color];
+        context.fillStyle = ["#7057F5", "#927DFF", "#C3F73A"][color];
         context.beginPath();
-        for (let index = stride === 1 ? 0 : color % stride; index < points.length; index += stride) {
-          const band = index % 13 === 0 ? 2 : index % 5 < 2 ? 0 : 1;
+        for (let i = stride === 1 ? 0 : color % stride; i < PARTICLE_COUNT; i += stride) {
+          const band = i % 14 === 0 ? 2 : i % 5 < 2 ? 0 : 1;
           if (band !== color) continue;
-          const { x, z } = points[index];
-          const morph = morphRef.current;
-          const radialAngle = x * Math.PI;
-          const ring = 0.75 + 0.23 * Math.cos(z * Math.PI);
-          const worldX = x * (1 - morph) + Math.cos(radialAngle) * ring * morph;
-          const worldZ = z * (1 - morph) + Math.sin(radialAngle) * ring * morph;
-          const depth = worldX * sin + worldZ * cos;
-          const wave = Math.sin(x * 4.8 + z * 2 + angle) * 0.34 * (1 - morph)
-            + Math.sin(z * Math.PI) * 0.42 * morph;
-          const perspective = 1 / (1 + depth * 0.23);
-          const left = width / 2 + (worldX * cos - worldZ * sin) * scale * perspective;
-          const top = height * 0.5 + (wave + depth * 0.36) * scale * perspective;
-          const size = (color === 2 ? 2.3 : 1.55) * perspective;
+
+          const a = sampleGeometry(s.fromKind, i, PARTICLE_COUNT, s.angle);
+          const b = sampleGeometry(s.toKind, i, PARTICLE_COUNT, s.angle);
+          const seed = seedOffsets[i];
+
+          const px = a.x + (b.x - a.x) * t + seed.dx * dispersion;
+          const py = a.y + (b.y - a.y) * t + seed.dy * dispersion;
+          const pz = a.z + (b.z - a.z) * t + seed.dz * dispersion;
+
+          const rx = px * cosA - pz * sinA;
+          const rz1 = px * sinA + pz * cosA;
+          const ry = py * cosT - rz1 * sinT;
+          const rz = py * sinT + rz1 * cosT;
+
+          const perspective = 1 / (1 + rz * 0.24);
+          const attract = s.hovering ? 1.03 : 1;
+          const left = width / 2 + rx * scale * perspective * attract;
+          const top = height / 2 + (ry + rz * 0.18) * scale * perspective * attract;
+          const size = (color === 2 ? 2.25 : 1.55) * perspective;
+
           context.moveTo(left + size, top);
           context.arc(left, top, size, 0, Math.PI * 2);
         }
@@ -61,14 +218,20 @@ export function ParticleWave({ paused, morphed }: { paused: boolean; morphed: bo
 
     const animate = (time: number) => {
       frame = 0;
+      const s = stateRef.current;
       if (previous) {
         const elapsed = time - previous;
         if (elapsed > 25 && elapsed < 100 && ++slowFrames >= 20) stride = 2;
-        angleRef.current = (angleRef.current + Math.min(elapsed, 40) / 1000 * ROTATION_SPEED) % (2 * Math.PI);
+        if (!s.paused) {
+          s.angle = (s.angle + (Math.min(elapsed, 40) / 1000) * ROTATION_SPEED) % (2 * Math.PI);
+        }
+        if (!s.hovering) {
+          s.pointerX *= 0.94;
+          s.pointerY *= 0.94;
+        }
       }
-      morphRef.current += ((morphed ? 1 : 0) - morphRef.current) * 0.075;
       previous = time;
-      render();
+      render(time);
       frame = requestAnimationFrame(animate);
     };
 
@@ -76,12 +239,12 @@ export function ParticleWave({ paused, morphed }: { paused: boolean; morphed: bo
       cancelAnimationFrame(frame);
       frame = 0;
       previous = 0;
-      if (reduced.matches || paused) {
-        pointer = 0;
-        morphRef.current = morphed ? 1 : 0;
+      if (reduced.matches) {
+        stateRef.current.pointerX = 0;
+        stateRef.current.pointerY = 0;
       }
-      render();
-      if (visible && !document.hidden && !paused && !reduced.matches) {
+      render(performance.now());
+      if (visible && !document.hidden && !reduced.matches) {
         frame = requestAnimationFrame(animate);
       }
     };
@@ -92,25 +255,30 @@ export function ParticleWave({ paused, morphed }: { paused: boolean; morphed: bo
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      render();
+      render(performance.now());
     });
     const intersection = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
       update();
     });
     const move = (event: PointerEvent) => {
-      if (frame && event.pointerType === "mouse" && width) {
-        pointer = ((event.clientX - canvas.getBoundingClientRect().left) / width - 0.5) * 0.8;
-      }
+      if (event.pointerType !== "mouse" || !width || !height) return;
+      const rect = canvas.getBoundingClientRect();
+      stateRef.current.hovering = true;
+      stateRef.current.pointerX = ((event.clientX - rect.left) / width - 0.5) * 1.1;
+      stateRef.current.pointerY = ((event.clientY - rect.top) / height - 0.5) * 0.9;
     };
-    const reset = () => { pointer = 0; };
+    const leave = () => {
+      stateRef.current.hovering = false;
+    };
 
     resize.observe(canvas);
     intersection.observe(canvas);
     reduced.addEventListener("change", update);
     document.addEventListener("visibilitychange", update);
     canvas.addEventListener("pointermove", move);
-    canvas.addEventListener("pointerleave", reset);
+    canvas.addEventListener("pointerleave", leave);
+
     return () => {
       cancelAnimationFrame(frame);
       resize.disconnect();
@@ -118,9 +286,24 @@ export function ParticleWave({ paused, morphed }: { paused: boolean; morphed: bo
       reduced.removeEventListener("change", update);
       document.removeEventListener("visibilitychange", update);
       canvas.removeEventListener("pointermove", move);
-      canvas.removeEventListener("pointerleave", reset);
+      canvas.removeEventListener("pointerleave", leave);
     };
-  }, [paused, morphed]);
+  }, []);
 
-  return <canvas className="particle-wave" ref={canvasRef} aria-hidden="true" />;
+  return (
+    <canvas
+      ref={canvasRef}
+      role="button"
+      tabIndex={0}
+      aria-label={`Interactive particle sculpture (${GEOMETRY_NAMES[geometryIndex]}). Click or press Enter to morph to the next geometry.`}
+      onClick={advanceGeometry}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          advanceGeometry();
+        }
+      }}
+      className="particle-canvas-interactive"
+    />
+  );
 }
