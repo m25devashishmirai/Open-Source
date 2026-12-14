@@ -49,6 +49,16 @@ export interface Release {
   published_at: string | null;
   draft: boolean;
   prerelease: boolean;
+  body?: string | null;
+}
+
+export interface StarterIssue {
+  number: number;
+  title: string;
+  html_url: string;
+  labels: string[];
+  comments: number;
+  created_at: string;
 }
 
 export interface RepositoryAnalysis {
@@ -76,6 +86,7 @@ export interface RepositoryAnalysis {
       incomplete: number;
     };
     responseSamplingMethod: "issue-specific-v1";
+    starterIssues?: StarterIssue[];
     trend: MonthlyTrend[];
     coverage: "sampled" | "unavailable";
   };
@@ -160,6 +171,14 @@ export interface ManifestSummary {
   scripts: string[];
 }
 
+export interface ContributorReadiness {
+  contributing: boolean;
+  codeOfConduct: boolean;
+  security: boolean;
+  issueTemplates: boolean;
+  license: boolean;
+}
+
 export interface RepositoryArchitecture {
   repository: string;
   defaultBranch: string;
@@ -170,6 +189,7 @@ export interface RepositoryArchitecture {
   edges: ArchitectureEdge[];
   imports?: ArchitectureImportEdge[];
   manifest?: ManifestSummary | null;
+  readiness?: ContributorReadiness;
   topDirectories: { name: string; count: number }[];
   mermaid: string;
 }

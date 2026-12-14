@@ -12,6 +12,7 @@ import {
   YAxis,
 } from "recharts";
 import { calculateHealth } from "@/lib/scoring/health";
+import { benchmarkPresets } from "@/lib/scoring/verdict";
 import type { RepositoryAnalysis } from "@/types";
 import { formatDuration, formatNumber } from "./formatters";
 import { ScoreLabel } from "./health-overview";
@@ -24,6 +25,7 @@ interface ComparePanelProps {
   compareError: string;
   copyFeedback: string;
   onAddComparison: () => void;
+  onLoadPreset: (repos: string[]) => void;
   onCopyReportLink: () => void;
 }
 
@@ -35,6 +37,7 @@ export function ComparePanel({
   compareError,
   copyFeedback,
   onAddComparison,
+  onLoadPreset,
   onCopyReportLink,
 }: ComparePanelProps) {
   return (
@@ -81,6 +84,20 @@ export function ComparePanel({
         </button>
       </form>
       {compareError && <p className="inline-error">{compareError}</p>}
+      <div className="benchmark-presets">
+        <span>BENCHMARKS</span>
+        {benchmarkPresets.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            disabled={compareLoading}
+            onClick={() => onLoadPreset(preset.repos)}
+            title={preset.repos.join(" vs ")}
+          >
+            {preset.label}
+          </button>
+        ))}
+      </div>
       {copyFeedback && (
         <p className="copy-feedback" role="status">
           {copyFeedback}

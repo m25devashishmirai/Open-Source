@@ -5,6 +5,7 @@ import type {
   ArchitectureImportEdge,
   ArchitectureLayerId,
   ArchitectureNode,
+  ContributorReadiness,
   ManifestSummary,
   RepositoryArchitecture,
   RepositoryMetadata,
@@ -124,6 +125,17 @@ function buildMermaid(
   return lines.join("\n");
 }
 
+function detectReadiness(paths: string[]): ContributorReadiness {
+  const has = (pattern: RegExp) => paths.some((p) => pattern.test(p));
+  return {
+    contributing: has(/^(docs\/|\.github\/)?contributing(\.md|\.txt)?$/i),
+    codeOfConduct: has(/^(docs\/|\.github\/)?code_of_conduct(\.md|\.txt)?$/i),
+    security: has(/^(docs\/|\.github\/)?security(\.md|\.txt)?$/i),
+    issueTemplates: has(/^\.github\/issue_template/i),
+    license: has(/^license(\..+)?$/i),
+  };
+}
+
 export function buildArchitectureGraph(
   repository: string,
   defaultBranch: string,
@@ -195,6 +207,7 @@ export function buildArchitectureGraph(
     stack: detectStack(blobPaths),
     nodes,
     edges,
+    readiness: detectReadiness(blobPaths),
     topDirectories,
     mermaid: buildMermaid(nodes, edges),
   };

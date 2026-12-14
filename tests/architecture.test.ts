@@ -28,6 +28,9 @@ describe("Repository architecture analyzer", () => {
       "models/index.ts",
       "tests/scoring.test.ts",
       ".github/workflows/ci.yml",
+      ".github/ISSUE_TEMPLATE/bug.md",
+      "CONTRIBUTING.md",
+      "LICENSE",
       "next.config.ts",
       "tailwind.config.ts",
       "vitest.config.mts",
@@ -35,6 +38,13 @@ describe("Repository architecture analyzer", () => {
 
     const arch = buildArchitectureGraph("m25devashishmirai/Open-Source", "main", paths, false);
     expect(arch.totalFiles).toBe(paths.length);
+    expect(arch.readiness).toEqual({
+      contributing: true,
+      codeOfConduct: false,
+      security: false,
+      issueTemplates: true,
+      license: true,
+    });
     expect(arch.nodes.map((n) => n.id)).toEqual(["ui", "api", "core", "data", "tests", "infra"]);
     expect(arch.edges).toEqual(
       expect.arrayContaining([

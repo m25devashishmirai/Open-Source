@@ -194,6 +194,34 @@ export function useDashboardData() {
     }
   }
 
+  async function loadBenchmarkPreset(repos: string[]) {
+    if (!repos.length) return;
+    setCompareLoading(true);
+    setCompareError("");
+    try {
+      const [primaryRepo, ...compareRepos] = repos.slice(0, 3);
+      const primary = await loadRepository(primaryRepo);
+      if (!primary) return;
+      const results = await Promise.all(
+        compareRepos.map(async (repo) => {
+          try {
+            return await fetchRepositoryAnalysis(repo);
+          } catch {
+            return null;
+          }
+        }),
+      );
+      const valid = results.filter((item): item is RepositoryAnalysis => item !== null);
+      setComparison(valid);
+      pushReportUrl(
+        primary.repository.full_name,
+        valid.map((item) => item.repository.full_name),
+      );
+    } finally {
+      setCompareLoading(false);
+    }
+  }
+
   const relevantHistory =
     analysis && historyResult?.repository.toLowerCase() === analysis.repository.full_name.toLowerCase()
       ? historyResult
@@ -220,6 +248,7 @@ export function useDashboardData() {
     selectRepository,
     submitRepositorySearch,
     addComparison,
+    loadBenchmarkPreset,
     copyReportLink,
     historyItems: relevantHistory?.items ?? [],
     historyPersistent: relevantHistory?.persistent ?? false,

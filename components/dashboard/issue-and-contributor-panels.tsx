@@ -1,5 +1,6 @@
 "use client";
 
+import { ExternalLink, MessageSquare } from "lucide-react";
 import Image from "next/image";
 import type { RepositoryAnalysis } from "@/types";
 import { NoData } from "./activity-panel";
@@ -82,6 +83,30 @@ export function IssueHealthPanel({ analysis }: { analysis: RepositoryAnalysis })
             : ""}
         </strong>
       </div>
+      {analysis.issues.starterIssues && analysis.issues.starterIssues.length > 0 && (
+        <div className="starter-issues">
+          <div className="arch-subhead">GOOD FIRST / HELP WANTED ISSUES</div>
+          <div className="starter-issue-list">
+            {analysis.issues.starterIssues.slice(0, 4).map((issue) => (
+              <a
+                key={issue.number}
+                href={issue.html_url}
+                target="_blank"
+                rel="noreferrer"
+                className="starter-issue-row"
+              >
+                <span className="starter-issue-num">#{issue.number}</span>
+                <span className="starter-issue-title">{issue.title}</span>
+                <span className="starter-issue-meta">
+                  <MessageSquare size={10} />
+                  {issue.comments}
+                </span>
+                <ExternalLink size={11} />
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
       <p className="footnote">
         First response uses the earliest human issue comment, excluding the issue author, bots, and pull
         requests. Up to 10 recent issues are checked individually (4 concurrent requests, one page each);

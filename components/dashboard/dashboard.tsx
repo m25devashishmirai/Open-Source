@@ -58,6 +58,7 @@ export default function Dashboard() {
     selectRepository,
     submitRepositorySearch,
     addComparison,
+    loadBenchmarkPreset,
     copyReportLink,
     historyItems,
     historyPersistent,
@@ -240,7 +241,15 @@ export default function Dashboard() {
                 </div>
               )}
 
-              <HealthOverview health={health} repositoryName={analysis.repository.full_name} />
+              <HealthOverview
+                analysis={analysis}
+                health={health}
+                repositoryName={analysis.repository.full_name}
+                onCompareSuggested={(repo) => {
+                  void addComparison(repo);
+                  handleSelectSection("Compare");
+                }}
+              />
               <KpiGrid analysis={analysis} />
               <DiagnosticsPanel analysis={analysis} health={health} />
               <ActivityPanel analysis={analysis} period={period} onChangePeriod={changePeriod} />
@@ -268,6 +277,7 @@ export default function Dashboard() {
                 compareError={compareError}
                 copyFeedback={copyFeedback}
                 onAddComparison={() => void addComparison()}
+                onLoadPreset={(repos) => void loadBenchmarkPreset(repos)}
                 onCopyReportLink={() => void copyReportLink()}
               />
 

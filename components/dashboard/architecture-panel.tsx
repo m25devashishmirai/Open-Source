@@ -413,6 +413,23 @@ export function ArchitecturePanel({
             </div>
           )}
 
+          {arch.readiness && (
+            <div className="readiness-strip">
+              <span className="arch-stack-label">READINESS</span>
+              {[
+                { key: "contributing", label: "CONTRIBUTING.md", ok: arch.readiness.contributing },
+                { key: "codeOfConduct", label: "Code of Conduct", ok: arch.readiness.codeOfConduct },
+                { key: "issueTemplates", label: "Issue Templates", ok: arch.readiness.issueTemplates },
+                { key: "security", label: "SECURITY.md", ok: arch.readiness.security },
+                { key: "license", label: "License", ok: arch.readiness.license },
+              ].map((item) => (
+                <span key={item.key} className={`readiness-pill ${item.ok ? "ok" : "missing"}`}>
+                  {item.ok ? "✓" : "·"} {item.label}
+                </span>
+              ))}
+            </div>
+          )}
+
           {view === "flow" || view === "spatial" ? (
             arch.nodes.length === 0 ? (
               <NoData text="No standard source layers detected in the root tree." />

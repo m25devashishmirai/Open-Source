@@ -12,9 +12,13 @@ import type {
 
 type GitHubIssue = {
   number: number;
+  title?: string;
+  html_url?: string;
   state: "open" | "closed";
   created_at: string;
   closed_at: string | null;
+  comments?: number;
+  labels?: { name?: string }[];
   user: { login: string } | null;
   pull_request?: { url: string };
 };
@@ -174,7 +178,27 @@ export async function analyzeRepository(
   const unanswered = sampledResponseIssues.filter((issue, index) =>
     issue.state === "open" && responseOutcomes[index]?.kind === "no-reply",
   ).length;
-  const allReleases = releases ?? [];
+  const allReleases = (releases ?? []).map((release) => ({
+    ...release,
+    body: release.body ? release.body.slice(0, 600) : null,
+  }));
+  const starterIssues = issues
+    .filter(
+      (issue) =>
+        issue.state === "open" &&
+        (issue.labels ?? []).some((label) =>
+          /good first issue|help wanted|starter|beginner/i.test(label.name ?? ""),
+        ),
+    )
+    .slice(0, 6)
+    .map((issue) => ({
+      number: issue.number,
+      title: issue.title || `Issue #${issue.number}`,
+      html_url: issue.html_url || `${metadata.html_url}/issues/${issue.number}`,
+      labels: (issue.labels ?? []).map((l) => l.name ?? "").filter(Boolean).slice(0, 3),
+      comments: issue.comments ?? 0,
+      created_at: issue.created_at,
+    }));
   const stable = allReleases.filter((release) => !release.draft && !release.prerelease && release.published_at);
   const pullList = pulls ?? [];
   const pullMergeTimes = pullList.flatMap((pull) => {
@@ -229,6 +253,7 @@ export async function analyzeRepository(
         incomplete: responseOutcomes.filter((outcome) => outcome.kind === "incomplete").length,
       },
       responseSamplingMethod: "issue-specific-v1",
+      starterIssues,
       averageFirstResponseHours: average(firstResponses),
       medianFirstResponseHours: median(firstResponses),
       averageClosingDays: average(closingTimes),

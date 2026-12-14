@@ -1,6 +1,7 @@
 "use client";
 
-import { BookOpen, Check, GitPullRequest } from "lucide-react";
+import { BookOpen, Check, ChevronDown, GitPullRequest } from "lucide-react";
+import { useState } from "react";
 import {
   CartesianGrid,
   Line,
@@ -139,6 +140,7 @@ export function HistoricalResponsivenessPanel({
 }
 
 export function ReleasesPanel({ analysis }: { analysis: RepositoryAnalysis }) {
+  const [expandedId, setExpandedId] = useState<number | null>(null);
   const stableReleaseDates = analysis.releases.items
     .filter((release) => !release.draft && !release.prerelease && release.published_at)
     .map((release) => new Date(release.published_at as string).getTime())
@@ -151,6 +153,15 @@ export function ReleasesPanel({ analysis }: { analysis: RepositoryAnalysis }) {
         86_400_000
       : null;
 
+  const cadenceBadge =
+    averageReleaseGap === null
+      ? null
+      : averageReleaseGap <= 21
+        ? `Ships ~every ${Math.max(1, Math.round(averageReleaseGap))}d`
+        : averageReleaseGap <= 60
+          ? `Regular · ~${Math.round(averageReleaseGap)}d`
+          : `Slow · ~${Math.round(averageReleaseGap)}d`;
+
   return (
     <section className="panel releases-panel" id="releases">
       <div className="panel-heading compact">
@@ -158,43 +169,71 @@ export function ReleasesPanel({ analysis }: { analysis: RepositoryAnalysis }) {
           <div className="eyebrow">SHIPPING & STABILITY</div>
           <h2>Release history</h2>
         </div>
-        <a
-          className="text-link"
-          href={`${analysis.repository.html_url}/releases`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          View all releases ↗
-        </a>
+        <div className="report-actions">
+          {cadenceBadge && <span className="outline-tag">{cadenceBadge}</span>}
+          <a
+            className="text-link"
+            href={`${analysis.repository.html_url}/releases`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            View all releases ↗
+          </a>
+        </div>
       </div>
       {analysis.releases.items.length ? (
         <div className="release-list">
-          {analysis.releases.items.slice(0, 4).map((release, index) => (
-            <a
-              href={release.html_url}
-              target="_blank"
-              rel="noreferrer"
-              className="release-row"
-              key={release.id}
-            >
-              <div className={`release-icon ${release.prerelease ? "pre" : ""}`}>
-                {release.draft ? <BookOpen size={16} /> : <Check size={16} />}
+          {analysis.releases.items.slice(0, 4).map((release, index) => {
+            const hasNotes = Boolean(release.body?.trim());
+            const isExpanded = expandedId === release.id;
+            return (
+              <div key={release.id} className="release-item-wrap">
+                <div className="release-row">
+                  <div className={`release-icon ${release.prerelease ? "pre" : ""}`}>
+                    {release.draft ? <BookOpen size={16} /> : <Check size={16} />}
+                  </div>
+                  <a
+                    href={release.html_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="release-details"
+                  >
+                    <strong>{release.name || release.tag_name}</strong>
+                    <span>
+                      {release.tag_name}
+                      {release.prerelease
+                        ? " · Prerelease"
+                        : release.draft
+                          ? " · Draft"
+                          : " · Stable release"}
+                    </span>
+                  </a>
+                  <span className="release-date">{formatDate(release.published_at)}</span>
+                  {index === 0 && !release.draft && <span className="latest-tag">LATEST</span>}
+                  {hasNotes && (
+                    <button
+                      type="button"
+                      className="release-notes-toggle"
+                      onClick={() => setExpandedId(isExpanded ? null : release.id)}
+                      aria-expanded={isExpanded}
+                    >
+                      Notes
+                      <ChevronDown
+                        size={12}
+                        style={{
+                          transform: isExpanded ? "rotate(180deg)" : undefined,
+                          transition: "transform .15s",
+                        }}
+                      />
+                    </button>
+                  )}
+                </div>
+                {hasNotes && isExpanded && (
+                  <pre className="release-notes-body">{release.body?.trim()}</pre>
+                )}
               </div>
-              <div className="release-details">
-                <strong>{release.name || release.tag_name}</strong>
-                <span>
-                  {release.tag_name}
-                  {release.prerelease
-                    ? " · Prerelease"
-                    : release.draft
-                      ? " · Draft"
-                      : " · Stable release"}
-                </span>
-              </div>
-              <span className="release-date">{formatDate(release.published_at)}</span>
-              {index === 0 && !release.draft && <span className="latest-tag">LATEST</span>}
-            </a>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <NoData

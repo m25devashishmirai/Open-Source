@@ -1,7 +1,8 @@
 "use client";
 
-import { Check, CircleHelp, Clock3, Copy, GitCommitHorizontal, ShieldCheck, Users } from "lucide-react";
+import { Check, CircleHelp, Clock3, Copy, GitCommitHorizontal, Plus, ShieldCheck, Users } from "lucide-react";
 import { useState } from "react";
+import { computeAdoptionVerdict } from "@/lib/scoring/verdict";
 import type { HealthScore, RepositoryAnalysis } from "@/types";
 import { formatDuration, formatNumber } from "./formatters";
 
@@ -24,13 +25,18 @@ export function ScoreLabel({ score }: { score: number | null }) {
 }
 
 export function HealthOverview({
+  analysis,
   health,
   repositoryName,
+  onCompareSuggested,
 }: {
+  analysis: RepositoryAnalysis;
   health: HealthScore;
   repositoryName: string;
+  onCompareSuggested: (repo: string) => void;
 }) {
   const [badgeCopied, setBadgeCopied] = useState(false);
+  const verdict = computeAdoptionVerdict(analysis, health);
 
   async function copyReadmeBadge() {
     const origin = window.location.origin;
@@ -94,6 +100,28 @@ export function HealthOverview({
             </div>
             <small className="coverage-help">Sum of weights for metrics with available data.</small>
           </div>
+        </div>
+        <div className={`verdict-strip ${verdict.tier}`}>
+          <div className="verdict-copy">
+            <span className={`verdict-pill ${verdict.tier}`}>{verdict.label}</span>
+            <span>{verdict.summary}</span>
+          </div>
+          {verdict.suggestions.length > 0 && (
+            <div className="verdict-actions">
+              {verdict.suggestions.map((repo) => (
+                <button
+                  key={repo}
+                  type="button"
+                  className="verdict-compare-btn"
+                  onClick={() => onCompareSuggested(repo)}
+                  title={`Compare ${repositoryName} with ${repo}`}
+                >
+                  <Plus size={11} />
+                  Compare {repo.split("/")[1]}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
       <div className="score-breakdown">
