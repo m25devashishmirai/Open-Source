@@ -640,7 +640,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
           />
         )}
 
-        <FloatingAssistant analysis={analysis} health={health} />
+        <FloatingAssistant analysis={analysis} health={health} loadingRepo={loading} />
       </div>
     </PulseContext.Provider>
   );
