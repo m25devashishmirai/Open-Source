@@ -1861,6 +1861,13 @@
     border: 0;
     padding: 16px;
     padding-bottom: max(16px, env(safe-area-inset-bottom));
+    overflow-x: hidden;
+  }
+  .ai-panel .ai-repo-badge {
+    max-width: 112px;
+  }
+  .ai-panel .assistant-wave-compact {
+    display: none;
   }
 }
 
