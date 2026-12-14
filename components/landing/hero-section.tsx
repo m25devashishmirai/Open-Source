@@ -46,13 +46,10 @@ export function HeroSection({
             Pulse Signature Edition 2.0
           </span>
           <h1>
-            Understand code.
-            <br />
-            <span>Beyond the surface.</span>
+            Understand code. <span>Beyond the surface.</span>
           </h1>
           <p>
-            Explore repository health, visualize software architecture, and uncover meaningful
-            insights with AI-powered analysis.
+            Check repository health, explore code structure and ask about the results.
           </p>
 
           <div className="landing-search-wrap">
@@ -64,6 +61,7 @@ export function HeroSection({
                 if (validationError) setValidationError("");
               }}
               onSubmit={() => submitSearch()}
+              placeholder="Enter a GitHub repository or URL"
               submitLabel="Analyze repository"
               intent={intent}
             />

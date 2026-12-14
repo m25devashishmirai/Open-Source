@@ -27,10 +27,12 @@ function sampleGeometry(kind: number, index: number, total: number, timeAngle: n
 
   switch (kind % 6) {
     case 0: {
-      // Flowing Wave
+      // Flowing Wave — enhanced vertical amplitude and 3D cross-wave depth
       const x = u * 2 - 1;
       const z = v * 2 - 1;
-      const y = Math.sin(x * 4.5 + z * 2.1 + timeAngle) * 0.34;
+      const y =
+        Math.sin(x * 4.2 + z * 2.1 + timeAngle) * 0.44 +
+        Math.cos(z * 3.1 - timeAngle * 0.65) * 0.14;
       return { x, y, z };
     }
     case 1: {

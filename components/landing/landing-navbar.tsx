@@ -9,6 +9,7 @@ interface LandingNavbarProps {
   onToggleTheme: () => void;
   onOpenSearch: () => void;
   onOpenDashboard: () => void;
+  onSelectPreview: (tab: "health" | "architecture" | "ai") => void;
 }
 
 export function LandingNavbar({
@@ -16,6 +17,7 @@ export function LandingNavbar({
   onToggleTheme,
   onOpenSearch,
   onOpenDashboard,
+  onSelectPreview,
 }: LandingNavbarProps) {
   return (
     <header className="landing-nav">
@@ -23,14 +25,23 @@ export function LandingNavbar({
         <PulseLogo />
         <nav className="landing-nav-links" aria-label="Landing navigation">
           <a href="#features">Features</a>
-          <a href="#preview">Architecture</a>
-          <a href="#preview">Pulse AI</a>
           <a
-            href="https://github.com/m25devashishmirai/Open-Source"
-            target="_blank"
-            rel="noreferrer"
+            href="#preview-architecture"
+            onClick={(event) => {
+              event.preventDefault();
+              onSelectPreview("architecture");
+            }}
           >
-            GitHub
+            Architecture
+          </a>
+          <a
+            href="#preview-ai"
+            onClick={(event) => {
+              event.preventDefault();
+              onSelectPreview("ai");
+            }}
+          >
+            Pulse AI
           </a>
         </nav>
         <div className="landing-nav-actions">
@@ -49,6 +60,7 @@ export function LandingNavbar({
             target="_blank"
             rel="noreferrer"
             aria-label="Pulse on GitHub"
+            title="View Pulse on GitHub"
           >
             <Github size={16} />
           </a>

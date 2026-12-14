@@ -223,6 +223,9 @@ export function HealthOverview({
       <div className="health-col health-col-insights">
         <div className="health-col-head">
           <h2>Repository insights</h2>
+        </div>
+
+        <div className="insights-badge-row">
           <span className={`verdict-pill ${verdict.tier}`}>{verdict.label}</span>
         </div>
 

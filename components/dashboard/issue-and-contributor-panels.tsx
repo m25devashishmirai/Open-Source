@@ -187,7 +187,7 @@ export function IssueHealthPanel({ analysis }: { analysis: RepositoryAnalysis })
       </div>
 
       <div className="starter-issues-v2">
-        <h3>Good first issues &amp; help wanted</h3>
+        <h3>Contribution opportunities</h3>
         {issues.starterIssues && issues.starterIssues.length > 0 ? (
           <div className="starter-issue-list">
             {issues.starterIssues.slice(0, 5).map((issue) => (

@@ -12,6 +12,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { CommandPalette } from "@/components/dashboard/command-palette";
+import { ENABLE_HISTORY } from "@/lib/config/features";
 import { FloatingAssistant } from "@/components/dashboard/floating-assistant";
 import {
   fetchRepositoryAnalysis,
@@ -93,10 +94,20 @@ const sectionRoutes: Record<NavItem, string> = {
   Contributors: "/dashboard/contributors",
   Issues: "/dashboard/issues",
   Releases: "/dashboard/releases",
-  Compare: "/dashboard#compare",
-  History: "/dashboard/analytics#history",
+  Compare: "/dashboard/compare",
+  History: "/dashboard/analytics",
   Settings: "/dashboard/settings",
 };
+
+function subscribeToCursor(callback: () => void) {
+  window.addEventListener("pulse-cursor-change", callback);
+  return () => window.removeEventListener("pulse-cursor-change", callback);
+}
+
+function readCursorSnapshot(): boolean {
+  if (typeof window === "undefined") return true;
+  return localStorage.getItem("pulse-cursor") !== "off";
+}
 
 function subscribeToToken(callback: () => void) {
   window.addEventListener("pulse-token-change", callback);
@@ -171,6 +182,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
     () => Boolean(getSessionGitHubToken()),
     () => false,
   );
+  const cursorEnabled = useSyncExternalStore(subscribeToCursor, readCursorSnapshot, () => true);
 
   const loadRepository = useCallback(async (value: string): Promise<RepositoryAnalysis | null> => {
     const reqId = ++activeRequestId.current;
@@ -271,9 +283,9 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const historyRepository = analysis?.repository.full_name;
+  const historyRepository = ENABLE_HISTORY ? analysis?.repository.full_name : undefined;
   useEffect(() => {
-    if (!historyRepository) return;
+    if (!ENABLE_HISTORY || !historyRepository) return;
     let active = true;
     void fetch(`/api/history?repo=${encodeURIComponent(historyRepository)}`)
       .then(async (response) => (response.ok ? response.json() : { items: [], persistent: false }))
@@ -597,7 +609,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
       <div
         className={`app-shell ${dark ? "theme-dark" : "theme-light"}${collapsed ? " sidebar-collapsed" : ""}`}
       >
-        <SignatureCursor />
+        {!pathname.startsWith("/dashboard") && cursorEnabled && <SignatureCursor />}
         {children}
 
         <div
@@ -638,9 +650,10 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
             }}
             onCompareRepo={(repo) => {
               if (!pathname.startsWith("/dashboard")) {
-                enterDashboard({ route: "/dashboard#compare", repository: repo });
+                enterDashboard({ route: "/dashboard/compare", repository: repo });
               } else {
                 void addComparison(repo);
+                navigateSection("Compare");
               }
             }}
             onSelectSection={(sec) => {
@@ -664,7 +677,9 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
           />
         )}
 
-        <FloatingAssistant analysis={analysis} health={health} loadingRepo={loading} />
+        {!pathname.startsWith("/dashboard/ai") && (
+          <FloatingAssistant analysis={analysis} health={health} loadingRepo={loading} />
+        )}
       </div>
     </PulseContext.Provider>
   );

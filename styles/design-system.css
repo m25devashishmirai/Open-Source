@@ -371,6 +371,51 @@
   max-width: 1280px;
   margin: 0 auto;
   padding: clamp(40px, 6vw, 84px) clamp(16px, 3vw, 40px);
+  scroll-margin-top: 88px;
+}
+
+.status-indicator[data-state="connected"] i,
+.status-indicator[data-state="cached"] i {
+  background: var(--green);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--green) 55%, transparent);
+}
+
+.status-indicator[data-state="checking"] i {
+  background: var(--purple);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--purple) 55%, transparent);
+}
+
+.status-indicator[data-state="rate_limited"] i,
+.status-indicator[data-state="auth_required"] i {
+  background: var(--amber);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--amber) 55%, transparent);
+}
+
+.status-indicator[data-state="offline"] i {
+  background: var(--muted);
+  box-shadow: none;
+}
+
+.status-indicator[data-state="failed"] i {
+  background: #e55365;
+  box-shadow: 0 0 8px color-mix(in srgb, #e55365 55%, transparent);
+}
+
+.status-retry-btn {
+  margin-left: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.status-retry-btn:hover {
+  border-color: var(--purple);
+  color: var(--purple);
 }
 
 .landing-hero-grid {
@@ -409,9 +454,10 @@
 
 .landing-hero-copy h1 {
   margin: 0;
-  font-size: clamp(46px, 6.4vw, 92px);
-  line-height: 1.02;
-  letter-spacing: -0.055em;
+  max-width: 11.5ch;
+  font-size: clamp(40px, 5.4vw, 80px);
+  line-height: 1.04;
+  letter-spacing: -0.045em;
   font-weight: 700;
 }
 
@@ -421,9 +467,9 @@
 
 .landing-hero-copy > p {
   margin: 0;
-  max-width: 52ch;
-  font-size: clamp(15px, 1.35vw, 18px);
-  line-height: 1.65;
+  max-width: 46ch;
+  font-size: clamp(16px, 1.35vw, 18px);
+  line-height: 1.6;
   color: var(--muted);
 }
 
@@ -582,7 +628,7 @@
 
 .sculpture-caption {
   font-family: var(--font-geist-mono), monospace;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--faint);
 }
 
@@ -648,7 +694,7 @@
 
 .landing-feature-idx {
   font-family: var(--font-geist-mono), monospace;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.1em;
   color: var(--muted);
 }
@@ -910,7 +956,7 @@
   gap: 8px;
   margin-bottom: 10px;
   font-family: var(--font-geist-mono), monospace;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.12em;
   color: var(--muted);
 }
@@ -945,7 +991,7 @@
 
 .pulse-search-dropdown-head {
   padding: 6px 10px 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--faint);
 }
@@ -1274,7 +1320,7 @@
 }
 
 .health-ring-svg-wrap .health-ring-inner span {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
   margin-top: 4px;
 }
@@ -1295,7 +1341,7 @@
 
 .kpi-no-trend {
   font-family: var(--font-geist-mono), monospace;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--faint);
 }
 
@@ -2059,7 +2105,7 @@
   display: block;
   margin-top: 3px;
   color: var(--amber);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .activity-panel-v2 .chart-footer {
@@ -2434,7 +2480,7 @@
 .starter-label-badge {
   padding: 3px 8px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -2591,7 +2637,7 @@
   border-radius: 999px;
   background: color-mix(in srgb, var(--green) 16%, transparent);
   color: var(--green);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -2600,7 +2646,7 @@
   border-radius: 999px;
   background: color-mix(in srgb, var(--amber) 14%, transparent);
   color: var(--amber);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -2705,7 +2751,7 @@
 
 .benchmarks-menu small {
   font-family: var(--font-mono), monospace;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -3008,4 +3054,171 @@
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ========================================================
+   CENTRALIZED TYPOGRAPHY FLOOR & LEGACY CASCADE NORMALIZATION
+   ======================================================== */
+.breadcrumbs {
+  font-size: 14px;
+  font-weight: 450;
+}
+
+.cmd-trigger {
+  font-size: 14px;
+  min-height: 36px;
+}
+
+.cmd-trigger kbd {
+  font-size: 12px;
+}
+
+.token-trigger {
+  font-size: 14px;
+  min-height: 36px;
+  white-space: nowrap;
+}
+
+.status-indicator {
+  font-size: 13px;
+}
+
+.repo-visibility,
+.public-badge,
+.outline-tag {
+  font-size: 12px;
+}
+
+.metric-score,
+.metric-row strong,
+.score-pill {
+  font-size: 13.5px;
+}
+
+.chart-tabs button,
+.arch-controls button,
+.arch-view-tabs button {
+  font-size: 14px;
+  min-height: 40px;
+  padding: 0 14px;
+}
+
+.arch-inspector-head small,
+.arch-tree-row,
+.arch-inspector-section small,
+.arch-stack-chip,
+.arch-file-count {
+  font-size: 12.5px;
+}
+
+.page-footer {
+  font-size: 12.5px;
+}
+
+.cmd-footer,
+.token-security-note,
+.starter-issue-row,
+.verdict-copy,
+.benchmark-presets button {
+  font-size: 12.5px;
+}
+
+@media (max-width: 560px) {
+  .chart-tabs button {
+    font-size: 13px;
+    padding: 0 10px;
+  }
+  .heuristic-label {
+    font-size: 12px;
+  }
+  .health-explainer > p {
+    font-size: 13px;
+  }
+}
+
+.insights-badge-row {
+  margin-bottom: 10px;
+}
+
+.compare-shortcut-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.compare-shortcut-copy {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.compare-shortcut-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--purple-soft);
+  color: var(--purple);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.compare-shortcut-copy h3 {
+  margin: 0 0 3px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.compare-shortcut-copy p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.compare-chart-unavailable {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.settings-sections {
+  display: grid;
+  gap: 16px;
+}
+
+.settings-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.settings-card-head h2 {
+  margin: 0 0 4px;
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.settings-card-head p {
+  margin: 0;
+  max-width: 66ch;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.settings-btn-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.settings-card .period-segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }

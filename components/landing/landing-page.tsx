@@ -2,13 +2,20 @@
 
 import { ArrowUpRight } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { PulseLogo } from "@/components/shared/pulse-logo";
 import { usePulse } from "@/components/shared/pulse-provider";
 import { FeatureShowcase } from "./feature-showcase";
 import { HeroSection } from "./hero-section";
 import { LandingNavbar } from "./landing-navbar";
-import { ProductPreview } from "./product-preview";
+import { ProductPreview, type PreviewTab } from "./product-preview";
+
+function previewTabFromHash(hash: string): PreviewTab | null {
+  if (hash === "#preview-architecture") return "architecture";
+  if (hash === "#preview-ai") return "ai";
+  if (hash === "#preview-health" || hash === "#preview") return "health";
+  return null;
+}
 
 export function LandingPage() {
   const router = useRouter();
@@ -22,14 +29,40 @@ export function LandingPage() {
     enterDashboard,
   } = usePulse();
 
+  const [previewTab, setPreviewTab] = useState<PreviewTab>("health");
+
   // Preserve legacy /?repo=... share links by forwarding to /dashboard?...
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     if (params.has("repo") || params.has("compare") || params.has("period")) {
       router.replace(`/dashboard${window.location.search}`);
+      return;
     }
+    const syncHash = () => {
+      const targetTab = previewTabFromHash(window.location.hash);
+      if (targetTab) {
+        setPreviewTab(targetTab);
+        document.getElementById("preview")?.scrollIntoView({ behavior: "smooth" });
+      }
+    };
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
   }, [router]);
+
+  const handleSelectPreview = useCallback((tab: PreviewTab, scroll = true) => {
+    setPreviewTab(tab);
+    if (typeof window !== "undefined") {
+      const nextHash = `#preview-${tab}`;
+      if (window.location.hash !== nextHash) {
+        window.history.pushState(null, "", nextHash);
+      }
+      if (scroll) {
+        document.getElementById("preview")?.scrollIntoView({ behavior: "smooth" });
+      }
+    }
+  }, []);
 
   const isLeaving = transitionPhase === "intent" || transitionPhase === "dissolve";
 
@@ -40,6 +73,7 @@ export function LandingPage() {
         onToggleTheme={toggleTheme}
         onOpenSearch={openCommandPalette}
         onOpenDashboard={() => enterDashboard({ route: "/dashboard" })}
+        onSelectPreview={(tab) => handleSelectPreview(tab, true)}
       />
 
       <main>
@@ -55,7 +89,11 @@ export function LandingPage() {
 
         <FeatureShowcase onNavigate={(route) => enterDashboard({ route })} />
 
-        <ProductPreview onOpenDashboard={(route) => enterDashboard({ route })} />
+        <ProductPreview
+          activeTab={previewTab}
+          onChangeTab={(tab) => handleSelectPreview(tab, false)}
+          onOpenDashboard={(route) => enterDashboard({ route })}
+        />
 
         <section className="landing-section landing-secondary">
           <div className="landing-cta-box">

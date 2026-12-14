@@ -3,12 +3,12 @@
 import { CircleHelp, Code2, Eye, GitFork, Github, Star } from "lucide-react";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePulse } from "@/components/shared/pulse-provider";
 import { RepositorySearch } from "@/components/shared/repository-search";
 import { formatDate, formatNumber } from "./formatters";
 import { Sidebar } from "./sidebar";
-import { Topbar } from "./topbar";
+import { Topbar, type GitHubConnectionState } from "./topbar";
 
 interface DashboardShellProps {
   title: string;
@@ -70,6 +70,34 @@ export function DashboardShell({
   const titleLead = titleWords.slice(0, -1).join(" ");
   const titleAccent = titleWords.at(-1) ?? title;
 
+  const isOnline = useSyncExternalStore(
+    (cb) => {
+      if (typeof window === "undefined") return () => undefined;
+      window.addEventListener("online", cb);
+      window.addEventListener("offline", cb);
+      return () => {
+        window.removeEventListener("online", cb);
+        window.removeEventListener("offline", cb);
+      };
+    },
+    () => (typeof navigator === "undefined" ? true : navigator.onLine),
+    () => true,
+  );
+
+  const connectionState: GitHubConnectionState = !isOnline
+    ? "offline"
+    : loading
+      ? "checking"
+      : error
+        ? error.toLowerCase().includes("rate limit")
+          ? "rate_limited"
+          : error.toLowerCase().includes("token") || error.toLowerCase().includes("401")
+            ? "auth_required"
+            : "failed"
+        : analysis?.cache.source && analysis.cache.source !== "fresh"
+          ? "cached"
+          : "connected";
+
   return (
     <div className="dashboard-shell">
       <Sidebar
@@ -88,6 +116,9 @@ export function DashboardShell({
           sectionLabel={sectionLabel}
           dark={dark}
           hasSessionToken={hasSessionToken}
+          connectionState={connectionState}
+          connectionDetail={error || undefined}
+          onRetryConnection={() => void loadRepository(repoInput)}
           onToggleTheme={toggleTheme}
           onOpenMobileMenu={() => setMobileMenu(true)}
           onOpenCommandPalette={openCommandPalette}
@@ -182,10 +213,12 @@ export function DashboardShell({
                     <GitFork size={15} />
                     {formatNumber(analysis.repository.forks_count)}
                   </span>
-                  <span title="Watchers">
-                    <Eye size={15} />
-                    {formatNumber(analysis.repository.watchers_count)}
-                  </span>
+                  {typeof analysis.repository.subscribers_count === "number" && (
+                    <span title="Watchers (subscribers)">
+                      <Eye size={15} />
+                      {formatNumber(analysis.repository.subscribers_count)}
+                    </span>
+                  )}
                   <span title="Primary language">
                     <Code2 size={15} />
                     {analysis.repository.language ?? "—"}

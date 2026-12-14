@@ -66,8 +66,8 @@ export function computeAdoptionVerdict(
   if (score >= 75 && busFactor !== 1 && (analysis.activity.weekly.length === 0 || commits12w > 0)) {
     return {
       tier: "ready",
-      label: "Production-ready",
-      summary: "Strong commit pace, healthy responsiveness, and solid community signals.",
+      label: "Strong activity",
+      summary: "Consistent commit pace, responsive issue handling, and broad contributor activity in the sampled signals.",
       suggestions,
     };
   }
@@ -79,7 +79,7 @@ export function computeAdoptionVerdict(
       summary:
         busFactor === 1
           ? "Maintained primarily by a single contributor in the top-100 sample; review fallback plans."
-          : "Usable for production, though responsiveness or release cadence has room to improve.",
+          : "Development activity is active, though issue responsiveness or release cadence is affecting the overall score.",
       suggestions,
     };
   }
