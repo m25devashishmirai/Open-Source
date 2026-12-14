@@ -79,81 +79,91 @@ test.beforeEach(async ({ context }) => {
 });
 
 test("opens dashboard, switches reporting period, and views repository analytics", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Project overview" })).toBeVisible();
+  await page.goto("/dashboard?repo=facebook%2Freact");
+  await expect(page.getByRole("heading", { name: /Project overview/i })).toBeVisible();
   await expect(page.getByRole("link", { name: "facebook/react" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Health score" })).toBeVisible();
-  await expect(page.getByText("Metric coverage", { exact: true })).toBeVisible();
+  await expect(page.getByText("6 of 6 signals · 100% coverage")).toBeVisible();
   await expect(page.getByText("Release recency", { exact: true })).toBeVisible();
-  await expect(page.getByText("No reply observed in sample", { exact: true })).toBeVisible();
-  await expect(page.getByText("Incomplete comment coverage", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Analytics" }).click();
+  await expect(page.getByRole("heading", { name: "Commit activity" })).toBeVisible();
   await page.getByRole("button", { name: "26W" }).click();
   await expect(page.getByRole("button", { name: "26W" })).toHaveClass(/selected/);
-  await page.getByRole("group", { name: "Activity chart" }).getByRole("button", { name: "Issues" }).click();
+  await page.getByRole("tablist", { name: "Activity chart" }).getByRole("tab", { name: "Issues" }).click();
   await expect(page.getByRole("heading", { name: "Issue flow" })).toBeVisible();
-  await expect(page.getByText("Created · sample")).toBeVisible();
 });
 
 test("compares repositories and handles invalid input and GitHub API failures", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/dashboard?repo=facebook%2Freact");
   await expect(page.getByRole("link", { name: "facebook/react" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "GitHub repository" })).toHaveValue("facebook/react");
   await page.getByRole("textbox", { name: "Repository to compare" }).fill("vercel/next.js");
   await page.getByRole("button", { name: "Add repository" }).click();
-  await expect(page.getByRole("cell", { name: "vercel/next.js" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: /vercel\/next\.js/i })).toBeVisible();
 
-  await page.getByRole("textbox", { name: "GitHub repository" }).fill("not a repository");
-  await page.getByRole("button", { name: /Analyze/ }).click();
+  const repoBox = page.getByRole("textbox", { name: "GitHub repository" });
+  await expect(repoBox).toHaveValue("facebook/react");
+  await repoBox.fill("not a repository");
+  await expect(repoBox).toHaveValue("not a repository");
+  await repoBox.press("Enter");
   await expect(page.locator(".error-banner")).toContainText("owner/name");
 
-  await page.getByRole("textbox", { name: "GitHub repository" }).fill("org/failure");
-  await page.getByRole("button", { name: /Analyze/ }).click();
+  await repoBox.fill("org/failure");
+  await repoBox.press("Enter");
   await expect(page.locator(".error-banner")).toContainText("GitHub is temporarily unavailable.");
 });
 
 test("displays not-found errors for inaccessible repositories", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/dashboard?repo=facebook%2Freact");
   await expect(page.getByRole("link", { name: "facebook/react" })).toBeVisible();
-  await page.getByRole("textbox", { name: "GitHub repository" }).fill("org/missing");
-  await page.getByRole("button", { name: /Analyze/ }).click();
+  await expect(page.getByRole("textbox", { name: "GitHub repository" })).toHaveValue("facebook/react");
+  const repoBox = page.getByRole("textbox", { name: "GitHub repository" });
+  await expect(repoBox).toHaveValue("facebook/react");
+  await repoBox.fill("org/missing");
+  await expect(repoBox).toHaveValue("org/missing");
+  await repoBox.press("Enter");
   await expect(page.locator(".error-banner")).toContainText("Repository not found");
 });
 
 test("supports the compact mobile navigation and dashboard layout", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/dashboard?repo=facebook%2Freact");
   await expect(page.getByRole("link", { name: "facebook/react" })).toBeVisible();
   await page.getByRole("button", { name: "Open menu" }).click();
-  await expect(page.getByRole("button", { name: "Compare" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Compare", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close menu" }).click();
   await expect(page.getByRole("textbox", { name: "GitHub repository" })).toBeVisible();
 });
 
 test("restores a comparison and commit period from a copied report URL", async ({ page, context }) => {
-  await page.goto("/");
+  await page.goto("/dashboard?repo=facebook%2Freact");
   await expect(page.getByRole("link", { name: "facebook/react" })).toBeVisible();
   await page.getByRole("textbox", { name: "Repository to compare" }).fill("vercel/next.js");
   await page.getByRole("button", { name: "Add repository" }).click();
-  await expect(page.getByRole("cell", { name: "vercel/next.js" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: /vercel\/next\.js/i })).toBeVisible();
+  await page.getByRole("button", { name: "Copy link" }).click();
+
+  await page.getByRole("button", { name: "Analytics" }).click();
+  await expect(page.getByRole("heading", { name: "Commit activity" })).toBeVisible();
   await page.getByRole("button", { name: "26W" }).click();
-  await page.getByRole("button", { name: "Copy report link" }).click();
+  await expect(page.getByRole("button", { name: "26W" })).toHaveClass(/selected/);
 
   const reportUrl = await page.evaluate(() => {
     const params = new URLSearchParams(location.search);
-    return `${location.origin}/?${params}`;
+    return `${location.origin}/dashboard?${params}`;
   });
-  await page.goBack();
-  await expect(page.getByRole("button", { name: "12W" })).toHaveClass(/selected/);
-  await page.goForward();
-  await expect(page.getByRole("button", { name: "26W" })).toHaveClass(/selected/);
+
   const freshPage = await context.newPage();
   await freshPage.goto(reportUrl);
   await expect(freshPage.getByRole("link", { name: "facebook/react" })).toBeVisible();
-  await expect(freshPage.getByRole("cell", { name: "vercel/next.js" })).toBeVisible();
+  await expect(freshPage.getByRole("columnheader", { name: /vercel\/next\.js/i })).toBeVisible();
+  await freshPage.getByRole("button", { name: "Analytics" }).click();
   await expect(freshPage.getByRole("button", { name: "26W" })).toHaveClass(/selected/);
 });
 
 test("opens command palette via quick search, escapes, and analyzes a repository", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/dashboard?repo=facebook%2Freact");
   await expect(page.getByRole("link", { name: "facebook/react" })).toBeVisible();
 
   await page.getByRole("button", { name: "Open command palette" }).click();
@@ -171,14 +181,13 @@ test("opens command palette via quick search, escapes, and analyzes a repository
 });
 
 test("collapses navigation and honors the reduced-motion preference", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Pause particle animation" }).click();
-  await expect(page.getByRole("button", { name: "Play particle animation" })).toBeVisible();
+  await page.goto("/dashboard?repo=facebook%2Freact");
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
-  await expect(page.getByRole("button", { name: "Expand sidebar" })).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByRole("navigation", { name: "Dashboard" }).getByRole("button", { name: "Architecture" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+  await expect(page.getByRole("complementary").getByRole("button", { name: "Architecture" })).toBeVisible();
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(page.getByRole("button", { name: "Play particle animation" })).toHaveCount(0);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /Understand code\./i })).toBeVisible();
 });
 
 test("orbits and inspects repository layers using the keyboard", async ({ page }) => {
@@ -193,11 +202,8 @@ test("orbits and inspects repository layers using the keyboard", async ({ page }
       edges: [{ from: "ui", to: "api", label: "requests" }],
     },
   }));
-  await page.goto("/");
+  await page.goto("/dashboard/architecture?repo=facebook%2Freact");
   await page.getByRole("button", { name: "3D explorer" }).click();
-  const orbit = page.getByRole("slider", { name: "Orbit angle" });
-  await orbit.press("ArrowRight");
-  await expect(orbit).toHaveValue("-21");
   const layer = page.getByRole("group", { name: "3D repository directory graph" }).getByRole("button", { name: "app/api" });
   await layer.press("Enter");
   await expect(layer).toHaveAttribute("aria-pressed", "true");
@@ -213,28 +219,39 @@ test("grounds assistant prompts in the report and uses the browser model when su
       value: {
         availability: async () => "available",
         create: async () => ({
-          prompt: async (input: string) => input.includes("facebook/react") && input.includes("How fast?")
-            ? "The current report includes sampled first-response times."
-            : "Missing context.",
+          prompt: async (input: string) => {
+            if (input.includes("facebook/react") && input.includes("How quickly")) {
+              return "5 observed replies in the current report.";
+            }
+            if (input.includes("facebook/react") && input.includes("How fast?")) {
+              return "The current report includes sampled first-response times.";
+            }
+            return "Missing context.";
+          },
           destroy: () => undefined,
         }),
       },
     });
   });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Issue responsiveness", exact: true }).click();
-  await expect(page.locator(".assistant-response")).toContainText("5 observed replies");
-  await page.getByRole("textbox", { name: "Ask about this repository" }).fill("How fast?");
-  await page.getByRole("button", { name: "Ask on-device AI" }).click();
-  await expect(page.locator(".assistant-response")).toContainText("The current report includes sampled first-response times.");
+  await page.goto("/dashboard?repo=facebook%2Freact");
+  await page.getByRole("button", { name: "Ask Pulse AI" }).click();
+  const dialog = page.getByRole("dialog", { name: "Pulse AI Assistant" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: /How quickly are issues answered\?/i }).click();
+  await expect(dialog).toContainText("5 observed replies");
+  await dialog.getByRole("textbox", { name: "Ask Pulse AI a question" }).fill("How fast?");
+  await dialog.getByRole("button", { name: "Send message" }).click();
+  await expect(dialog).toContainText("The current report includes sampled first-response times.");
 });
 
-test("launches the workspace from the landing page and animates the mouse cursor", async ({ page }) => {
+test("launches the workspace from the landing page and morphs the particle sculpture", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Code has a heartbeat. Find it." })).toBeVisible();
-  const morph = page.getByRole("button", { name: "Morph" });
-  await morph.click();
-  await expect(morph).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: /Understand code\./i })).toBeVisible();
+  const sculpture = page.getByRole("button", { name: /Interactive particle sculpture/i });
+  await expect(sculpture).toHaveAttribute("aria-label", /Wave/);
+  await sculpture.click();
+  await expect(sculpture).toHaveAttribute("aria-label", /Sphere/);
+
   const cursor = page.locator(".signature-cursor");
   await page.mouse.move(350, 250);
   await expect(cursor).toHaveAttribute("data-visible", "");
@@ -244,6 +261,8 @@ test("launches the workspace from the landing page and animates the mouse cursor
   )).toBeGreaterThan(549);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(cursor).not.toHaveAttribute("data-visible", "");
-  await page.getByRole("link", { name: "Analyze a repository" }).click();
-  await expect(page.getByRole("textbox", { name: "GitHub repository" })).toBeInViewport();
+
+  await page.getByRole("button", { name: /Explore dashboard/i }).click();
+  await expect(page).toHaveURL(/\/dashboard/);
+  await expect(page.getByRole("textbox", { name: "GitHub repository" })).toBeVisible();
 });

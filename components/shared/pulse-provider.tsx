@@ -156,6 +156,13 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
   const dashboardSearchEl = useRef<HTMLElement | null>(null);
   const activeRequestId = useRef(0);
   const transitionTimer = useRef<number | null>(null);
+  const analysisRef = useRef<RepositoryAnalysis | null>(null);
+  const comparisonLenRef = useRef(0);
+
+  useEffect(() => {
+    analysisRef.current = analysis;
+    comparisonLenRef.current = comparison.length;
+  }, [analysis, comparison.length]);
 
   const historyData = useSyncExternalStore(subscribeToHistory, readHistorySnapshot, () => "[]");
   const history = useMemo(() => parseHistory(historyData), [historyData]);
@@ -210,7 +217,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
     setPeriod(report.period);
 
     const alreadyLoaded =
-      analysis?.repository.full_name.toLowerCase() === report.repository.toLowerCase();
+      analysisRef.current?.repository.full_name.toLowerCase() === report.repository.toLowerCase();
     if (!alreadyLoaded) {
       setComparison([]);
       setCompareError("");
@@ -218,7 +225,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
       if (!primary) return;
     }
 
-    if (report.comparisons.length > 0 && comparison.length === 0) {
+    if (report.comparisons.length > 0 && comparisonLenRef.current === 0) {
       const results = await Promise.all(
         report.comparisons.map(async (repo) => {
           try {
@@ -230,7 +237,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
       );
       setComparison(results.filter((item): item is RepositoryAnalysis => item !== null));
     }
-  }, [analysis?.repository.full_name, comparison.length, loadRepository]);
+  }, [loadRepository]);
 
   useEffect(() => {
     if (!pathname.startsWith("/dashboard")) return;
