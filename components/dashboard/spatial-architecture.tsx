@@ -12,7 +12,7 @@ export function SpatialArchitecture({ architecture, onSelect }: {
   const [zoom, setZoom] = useState(1);
   const [filter, setFilter] = useState("all");
   const [activePath, setActivePath] = useState("/");
-  const drag = useRef<{ x: number; yaw: number } | null>(null);
+  const drag = useRef<{ x: number; yaw: number; moved: boolean } | null>(null);
   const radians = yaw * Math.PI / 180;
   const entries = architecture.nodes.flatMap((layer) => layer.directories.map((directory) => ({
     ...directory, layer: layer.id,
@@ -63,15 +63,27 @@ export function SpatialArchitecture({ architecture, onSelect }: {
       </div>
       <svg viewBox="0 0 640 420" className="arch-svg" role="group" aria-label="3D repository directory graph"
         onPointerDown={(event) => {
-          if (event.button !== 0 || (event.target as Element).closest(".spatial-node")) return;
-          drag.current = { x: event.clientX, yaw };
+          if (event.button !== 0) return;
+          const node = (event.target as Element).closest(".spatial-node");
+          const isRoot = node?.getAttribute("aria-label") === "Repository root";
+          if (node && !isRoot) return;
+          drag.current = { x: event.clientX, yaw, moved: false };
           event.currentTarget.setPointerCapture(event.pointerId);
         }}
         onPointerMove={(event) => {
-          if (drag.current) setYaw(orbit(drag.current.yaw + (event.clientX - drag.current.x) * 0.65));
+          if (!drag.current) return;
+          const deltaX = event.clientX - drag.current.x;
+          if (Math.abs(deltaX) > 4) drag.current.moved = true;
+          setYaw(orbit(drag.current.yaw + deltaX * 0.65));
+        }}
+        onPointerUp={() => {
+          if (drag.current && !drag.current.moved) {
+            setActivePath("/");
+          }
+          drag.current = null;
         }}
         onLostPointerCapture={() => { drag.current = null; }}>
-        <g className="spatial-orbits" transform={`translate(320 215) rotate(-21) scale(${zoom})`} aria-hidden="true">
+        <g className="spatial-orbits" transform={`translate(320 215) rotate(${-21 + yaw * 0.25}) scale(${zoom})`} aria-hidden="true">
           {[55, 112, 175].map((r) => <ellipse key={r} rx={r} ry={r * 0.51} />)}
         </g>
         {points.slice(1).map((point) => {
@@ -99,8 +111,6 @@ export function SpatialArchitecture({ architecture, onSelect }: {
       </svg>
       <div className="spatial-controls">
         <span>Drag to rotate · Select nodes</span>
-        <label htmlFor="architecture-orbit">Orbit angle</label>
-        <input id="architecture-orbit" type="range" min="-180" max="180" value={yaw} onChange={(event) => setYaw(Number(event.target.value))} />
         <div>
           <button type="button" aria-label="Zoom out" onClick={() => changeZoom(-0.15)}><Minus size={15} /></button>
           <button type="button" aria-label="Zoom in" onClick={() => changeZoom(0.15)}><Plus size={15} /></button>
