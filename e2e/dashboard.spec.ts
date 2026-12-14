@@ -223,11 +223,8 @@ test("grounds assistant prompts in the report and uses the browser model when su
         availability: async () => "available",
         create: async () => ({
           prompt: async (input: string) => {
-            if (input.includes("facebook/react") && input.includes("How quickly")) {
-              return "5 observed replies in the current report.";
-            }
-            if (input.includes("facebook/react") && input.includes("How fast?")) {
-              return "The current report includes sampled first-response times.";
+            if (input.includes("facebook/react") && input.includes("improve")) {
+              return "Prioritize faster first responses on open issues.";
             }
             return "Missing context.";
           },
@@ -240,11 +237,21 @@ test("grounds assistant prompts in the report and uses the browser model when su
   await page.getByRole("button", { name: "Ask Pulse AI" }).click();
   const dialog = page.getByRole("dialog", { name: "Pulse AI Assistant" });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: /How quickly are issues answered\?/i }).click();
-  await expect(dialog).toContainText("5 observed replies");
-  await dialog.getByRole("textbox", { name: "Ask Pulse AI a question" }).fill("How fast?");
+
+  // Instant greeting without LanguageModel
+  await dialog.getByRole("textbox", { name: "Ask Pulse AI a question" }).fill("hii");
   await dialog.getByRole("button", { name: "Send message" }).click();
-  await expect(dialog).toContainText("The current report includes sampled first-response times.");
+  await expect(dialog).toContainText("Hey!");
+
+  // Direct factual report lookup
+  await dialog.getByRole("textbox", { name: "Ask Pulse AI a question" }).fill("How quickly are issues answered?");
+  await dialog.getByRole("button", { name: "Send message" }).click();
+  await expect(dialog).toContainText("5 observed replies");
+
+  // Analytical question routed to on-device LanguageModel
+  await dialog.getByRole("textbox", { name: "Ask Pulse AI a question" }).fill("How can this repository improve?");
+  await dialog.getByRole("button", { name: "Send message" }).click();
+  await expect(dialog).toContainText("Prioritize faster first responses on open issues.");
 });
 
 test("launches the workspace from the landing page, activates preview tabs, and morphs particles", async ({ page }) => {
@@ -280,6 +287,6 @@ test("launches the workspace from the landing page, activates preview tabs, and 
 
 test("hides floating AI launcher on the dedicated Pulse AI route", async ({ page }) => {
   await page.goto("/dashboard/ai?repo=facebook%2Freact");
-  await expect(page.getByRole("heading", { name: /Pulse AI/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Pulse AI copilot." })).toBeVisible();
   await expect(page.getByRole("button", { name: "Ask Pulse AI" })).toHaveCount(0);
 });

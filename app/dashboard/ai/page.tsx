@@ -13,7 +13,7 @@ export default function DashboardAiPage() {
       description="Ask questions grounded strictly in the analyzed repository report."
       sectionLabel="Pulse AI"
     >
-      {analysis && health && <RepositoryAssistant analysis={analysis} health={health} />}
+      <RepositoryAssistant analysis={analysis} health={health} />
     </DashboardShell>
   );
 }
