@@ -3076,18 +3076,22 @@
 .token-trigger {
   font-size: 14px;
   min-height: 36px;
+  white-space: nowrap;
 }
 
 .status-indicator {
   font-size: 13px;
 }
 
-.repo-visibility {
+.repo-visibility,
+.public-badge,
+.outline-tag {
   font-size: 12px;
 }
 
 .metric-score,
-.metric-row strong {
+.metric-row strong,
+.score-pill {
   font-size: 13.5px;
 }
 
