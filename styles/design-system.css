@@ -901,6 +901,7 @@
 .dashboard-shell .content {
   max-width: 1400px;
   padding: clamp(24px, 3vw, 40px);
+  padding-bottom: 96px;
 }
 
 .workspace-eyebrow {
@@ -2196,24 +2197,36 @@
   font-weight: 700;
 }
 
-.contributor-insight-stat {
-  display: grid;
-  gap: 2px;
+.contributor-insight-stat-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  border: 1px solid color-mix(in srgb, var(--purple) 14%, transparent);
 }
 
-.contributor-insight-stat strong {
+.contributor-insight-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--green) 14%, transparent);
   font-family: var(--font-display), sans-serif;
-  font-size: 34px;
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--purple);
-  line-height: 1.1;
+  flex-shrink: 0;
 }
 
-.contributor-insight-stat span {
+.contributor-insight-stat-box span {
   font-size: 13px;
-  color: var(--muted);
+  line-height: 1.4;
+  color: var(--subtle);
 }
 
 .contributor-insight-note {
@@ -2595,13 +2608,19 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 5px 10px;
-  border: 1px solid var(--border);
+  padding: 4px 6px;
+  border: 0;
   border-radius: 8px;
-  background: var(--surface);
-  color: var(--subtle);
-  font-size: 12.5px;
+  background: transparent;
+  color: var(--purple);
+  font-size: 13px;
   font-weight: 500;
+  cursor: pointer;
+  transition: background 150ms var(--ease-pulse), color 150ms var(--ease-pulse);
+}
+
+.release-notes-btn:hover {
+  background: var(--purple-soft);
 }
 
 .release-notes-accordion {

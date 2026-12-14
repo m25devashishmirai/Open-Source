@@ -268,7 +268,6 @@ export function ContributorsPanel({ analysis }: { analysis: RepositoryAnalysis }
   const busFactor50 = contributors.busFactor50 ?? null;
   const topSharePct = contributors.topSharePct ?? null;
 
-  const totalTopSum = contributors.top.reduce((sum, c) => sum + c.contributions, 0);
   const maxContributions = Math.max(contributors.top[0]?.contributions ?? 1, 1);
   const visibleContributors = expanded ? contributors.top.slice(0, 10) : contributors.top.slice(0, 5);
 
@@ -284,8 +283,6 @@ export function ContributorsPanel({ analysis }: { analysis: RepositoryAnalysis }
             <div className="contributor-leaderboard">
               {visibleContributors.map((person, index) => {
                 const barWidth = Math.max(4, (person.contributions / maxContributions) * 100);
-                const sharePct =
-                  totalTopSum > 0 ? Math.round((person.contributions / totalTopSum) * 100) : null;
                 return (
                   <a
                     className="contributor-row-v2"
@@ -293,18 +290,15 @@ export function ContributorsPanel({ analysis }: { analysis: RepositoryAnalysis }
                     key={person.login}
                     target="_blank"
                     rel="noreferrer"
-                    title={`${person.login}: ${person.contributions.toLocaleString()} contributions${sharePct !== null ? ` (${sharePct}% of top sample)` : ""}`}
+                    title={`${person.login}: ${person.contributions.toLocaleString()} contributions`}
                   >
-                    <span className="contributor-rank">
-                      {String(index + 1).padStart(2, "0")}
-                    </span>
+                    <span className="contributor-rank">{index + 1}</span>
                     <ContributorAvatar src={person.avatar_url} login={person.login} />
                     <div className="contributor-main">
                       <div className="contributor-meta-line">
                         <span className="contributor-name">{person.login}</span>
                         <span className="contributor-count">
                           {formatNumber(person.contributions)}
-                          {sharePct !== null && <small> · {sharePct}%</small>}
                         </span>
                       </div>
                       <div className="contribution-track-v2">
@@ -339,9 +333,11 @@ export function ContributorsPanel({ analysis }: { analysis: RepositoryAnalysis }
                 )}
               </p>
 
-              <div className="contributor-insight-stat">
-                <strong>{topSharePct === null ? "—" : `${topSharePct}%`}</strong>
-                <span>Top author share of contributions</span>
+              <div className="contributor-insight-stat-box">
+                <strong className="contributor-insight-pill">
+                  {topSharePct === null ? "—" : `${topSharePct}%`}
+                </strong>
+                <span>top author share of contributions</span>
               </div>
 
               <small className="contributor-insight-note">

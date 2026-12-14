@@ -3,13 +3,21 @@
 import React from "react";
 
 function renderInline(text: string): React.ReactNode[] {
-  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*|https?:\/\/[^\s)]+)/g);
+  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^)]+\)|https?:\/\/[^\s)]+)/g);
   return parts.map((part, idx) => {
     if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
       return <code key={idx}>{part.slice(1, -1)}</code>;
     }
     if (part.startsWith("**") && part.endsWith("**") && part.length >= 4) {
       return <strong key={idx}>{part.slice(2, -2)}</strong>;
+    }
+    const mdLinkMatch = /^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/.exec(part);
+    if (mdLinkMatch) {
+      return (
+        <a key={idx} href={mdLinkMatch[2]} target="_blank" rel="noreferrer">
+          {mdLinkMatch[1]}
+        </a>
+      );
     }
     if (/^https?:\/\//.test(part)) {
       return (
