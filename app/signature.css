@@ -131,8 +131,95 @@
 }
 .signature-workspace .eyebrow {
   color: var(--muted);
-  font: 500 10px/1.5 'DM Mono', monospace;
-  letter-spacing: .12em;
+  font: 500 11px/1.5 'DM Mono', monospace;
+  letter-spacing: .11em;
+}
+.signature-workspace .section-title-row h2,
+.signature-workspace .panel-heading h2 {
+  font-size: clamp(19px, 1.8vw, 24px);
+  font-weight: 700;
+  letter-spacing: -.03em;
+}
+.signature-workspace .page-heading p,
+.signature-workspace .panel-heading p,
+.signature-workspace .health-explainer > p,
+.signature-workspace .diagnostic-copy p,
+.signature-workspace .verdict-copy,
+.signature-workspace .repo-identity p {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.signature-workspace .repo-name a { font-size: 17px; }
+.signature-workspace .health-explainer > strong { font-size: 17px; }
+.signature-workspace .health-ring { width: 126px; height: 126px; }
+.signature-workspace .health-ring-inner strong { font-size: 36px; }
+.signature-workspace .health-ring-inner span { font-size: 11px; }
+.signature-workspace .breadcrumbs,
+.signature-workspace .nav-item,
+.signature-workspace .search-form input,
+.signature-workspace .compare-form input,
+.signature-workspace .repo-meta,
+.signature-workspace .unanswered-row,
+.signature-workspace .starter-issue-row,
+.signature-workspace .diagnostic-copy strong,
+.signature-workspace .release-details strong,
+.signature-workspace .contributor-name,
+.signature-workspace .comparison-table td {
+  font-size: 13px;
+}
+.signature-workspace .copy-report-button,
+.signature-workspace .cmd-trigger,
+.signature-workspace .token-trigger,
+.signature-workspace .verdict-compare-btn,
+.signature-workspace .benchmark-presets button,
+.signature-workspace .recent-searches button,
+.signature-workspace .chart-tabs button,
+.signature-workspace .period-switch button,
+.signature-workspace .search-form > button,
+.signature-workspace .compare-form > button,
+.signature-workspace .text-link {
+  font-size: 12px;
+}
+.signature-workspace .kpi-label,
+.signature-workspace .kpi-detail,
+.signature-workspace .metric-label,
+.signature-workspace .response-stats span,
+.signature-workspace .response-stats small,
+.signature-workspace .distribution-label,
+.signature-workspace .distribution-label strong,
+.signature-workspace .confidence,
+.signature-workspace .confidence b,
+.signature-workspace .coverage-help,
+.signature-workspace .release-details span,
+.signature-workspace .release-date,
+.signature-workspace .release-summary,
+.signature-workspace .chart-footer,
+.signature-workspace .footnote,
+.signature-workspace .page-footer,
+.signature-workspace .status-indicator,
+.signature-workspace .methodology p,
+.signature-workspace .methodology a {
+  font-size: 12px;
+}
+.signature-workspace .metric-row { height: auto; min-height: 18px; }
+.signature-workspace .metric-label { width: 172px; }
+.signature-workspace .kpi-value { font-size: 26px; }
+.signature-workspace .response-stats strong { font-size: 24px; }
+.signature-workspace .score-pill,
+.signature-workspace .public-badge,
+.signature-workspace .outline-tag,
+.signature-workspace .verdict-pill,
+.signature-workspace .readiness-pill,
+.signature-workspace .latest-tag,
+.signature-workspace .heuristic-label,
+.signature-workspace .nav-label,
+.signature-workspace .breakdown-header > span,
+.signature-workspace .comparison-table th {
+  font-size: 10.5px;
+}
+.signature-workspace .breakdown-header strong,
+.signature-workspace .methodology strong {
+  font-size: 13px;
 }
 .theme-dark .signature-workspace .nav-item.active {
   background: #231e36;
