@@ -32,7 +32,13 @@ function suggestAlternatives(analysis: RepositoryAnalysis): string[] {
     pool = ["facebook/react", "vuejs/core", "sveltejs/svelte"];
   }
 
-  return pool.filter((repo) => repo.toLowerCase() !== current).slice(0, 2);
+  return pool
+    .filter(
+      (repo) =>
+        repo.toLowerCase() !== current &&
+        repo.split("/")[1].toLowerCase() !== analysis.repository.name.toLowerCase(),
+    )
+    .slice(0, 2);
 }
 
 export function computeAdoptionVerdict(
