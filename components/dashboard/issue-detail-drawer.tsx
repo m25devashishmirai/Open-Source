@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  Compass,
   Copy,
   ExternalLink,
   GitPullRequest,
@@ -13,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { SafeMarkdown } from "@/components/shared/safe-markdown";
@@ -228,6 +230,23 @@ export function IssueDetailDrawer({
                   <ExternalLink size={14} />
                   GitHub
                 </a>
+                <Link
+                  href={`/dashboard/architecture?repo=${encodeURIComponent(repository)}&issue=${detail.number}&title=${encodeURIComponent(detail.title.slice(0, 120))}&files=${encodeURIComponent(
+                    Array.from(
+                      new Set(
+                        (`${detail.title}\n${detail.body}`).match(/[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)+\.[a-zA-Z0-9]+/g) ?? [],
+                      ),
+                    )
+                      .slice(0, 6)
+                      .join(","),
+                  )}`}
+                  className="issue-drawer-btn"
+                  title="Locate affected components in Architecture Explorer"
+                  onClick={() => onClose()}
+                >
+                  <Compass size={14} />
+                  Locate in architecture
+                </Link>
                 <button
                   type="button"
                   className="issue-drawer-btn primary"

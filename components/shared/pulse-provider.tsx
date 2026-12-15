@@ -109,6 +109,12 @@ interface PulseContextValue {
   attachIssueToAssistant: (issue: IssueDetail | IssueSummary) => Promise<IssueDetail | null>;
   clearAttachedIssue: () => void;
   openAssistantWithIssue: (issue: IssueDetail | IssueSummary, initialPrompt?: string) => Promise<void>;
+  attachedArchitecture: { label: string; summary: string; files: string[] } | null;
+  clearAttachedArchitecture: () => void;
+  openAssistantWithArchitecture: (
+    ctx: { label: string; summary: string; files: string[] },
+    initialPrompt?: string,
+  ) => void;
   recommendedIssues: IssueSummary[];
   submitAssistantQuestion: (rawQuestion?: string, issueOverride?: IssueDetail | null) => Promise<void>;
   stopAssistantGeneration: () => void;
@@ -211,6 +217,9 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
   const [attachedIssuesByRepo, setAttachedIssuesByRepo] = useState<
     Record<string, IssueDetail | null>
   >({});
+  const [attachedArchByRepo, setAttachedArchByRepo] = useState<
+    Record<string, { label: string; summary: string; files: string[] } | null>
+  >({});
   const [recommendedIssuesByRepo, setRecommendedIssuesByRepo] = useState<
     Record<string, IssueSummary[]>
   >({});
@@ -218,6 +227,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
   const assistantReqSeqRef = useRef(0);
   const assistantRepoKey = analysis?.repository.full_name.toLowerCase() ?? "__none__";
   const attachedIssue = attachedIssuesByRepo[assistantRepoKey] ?? null;
+  const attachedArchitecture = attachedArchByRepo[assistantRepoKey] ?? null;
   const recommendedIssues = useMemo(
     () => recommendedIssuesByRepo[assistantRepoKey] ?? [],
     [assistantRepoKey, recommendedIssuesByRepo],
@@ -786,8 +796,12 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
               })
             : undefined;
 
+        const effectiveQuestion = attachedArchitecture
+          ? `[Architecture Context: ${attachedArchitecture.label} — ${attachedArchitecture.summary}; files: ${attachedArchitecture.files.slice(0, 6).join(", ")}]\n${promptText}`
+          : promptText;
+
         const result = await runAssistantTurn({
-          question: promptText,
+          question: effectiveQuestion,
           analysis,
           health,
           period,
@@ -868,7 +882,25 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
       health,
       period,
       recommendedIssues,
+      attachedArchitecture,
     ],
+  );
+
+  const clearAttachedArchitecture = useCallback(() => {
+    setAttachedArchByRepo((prev) => ({ ...prev, [assistantRepoKey]: null }));
+  }, [assistantRepoKey]);
+
+  const openAssistantWithArchitecture = useCallback(
+    (ctx: { label: string; summary: string; files: string[] }, initialPrompt?: string) => {
+      setAttachedArchByRepo((prev) => ({ ...prev, [assistantRepoKey]: ctx }));
+      if (pathname !== "/dashboard/ai") {
+        setFloatingAssistantOpen(true);
+      }
+      if (initialPrompt) {
+        setAssistantDraft(initialPrompt);
+      }
+    },
+    [assistantRepoKey, pathname],
   );
 
   const openAssistantWithIssue = useCallback(
@@ -937,6 +969,9 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
     attachIssueToAssistant,
     clearAttachedIssue,
     openAssistantWithIssue,
+    attachedArchitecture,
+    clearAttachedArchitecture,
+    openAssistantWithArchitecture,
     recommendedIssues,
     submitAssistantQuestion,
     stopAssistantGeneration,

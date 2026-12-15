@@ -206,12 +206,12 @@ test("orbits and inspects repository layers using the keyboard", async ({ page }
     },
   }));
   await page.goto("/dashboard/architecture?repo=facebook%2Freact");
-  await page.getByRole("button", { name: "3D explorer" }).click();
+  await page.getByRole("tab", { name: "3D Explorer" }).click();
   const layer = page.getByRole("group", { name: "3D repository directory graph" }).getByRole("button", { name: "app/api" });
   await layer.press("Enter");
   await expect(layer).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("link", { name: "app/api/route.ts" })).toBeVisible();
-  await page.getByRole("button", { name: "System flow" }).click();
+  await page.getByRole("tab", { name: "Dependencies" }).click();
   await expect(page.getByRole("link", { name: "app/api/route.ts" })).toBeVisible();
 });
 
