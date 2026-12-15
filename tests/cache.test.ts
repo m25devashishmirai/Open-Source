@@ -194,5 +194,79 @@ describe("in-memory cache & database-free analysis", () => {
     // Repeat User A request hits User A's own isolated cache
     const resA2 = await withGitHubToken("ghp_user_a_secret", () => getAnalysis("org/public-app"));
     expect(resA2.cache.source).toBe("memory");
+
+    // forceRefresh bypasses cached analysis and returns fresh data
+    const resA3 = await withGitHubToken("ghp_user_a_secret", () =>
+      getAnalysis("org/public-app", { forceRefresh: true }),
+    );
+    expect(resA3.cache.source).toBe("fresh");
+  });
+
+  it("skips /issues/{n}/comments requests when issue.comments === 0", async () => {
+    const requestedUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(typeof input === "string" ? input : input.toString());
+        requestedUrls.push(url.pathname);
+        if (url.pathname.endsWith("/repos/org/zero-comments")) {
+          return new Response(
+            JSON.stringify({
+              id: 2,
+              name: "zero-comments",
+              full_name: "org/zero-comments",
+              html_url: "https://github.com/org/zero-comments",
+              description: "Zero comment issues test",
+              stargazers_count: 10,
+              forks_count: 2,
+              watchers_count: 10,
+              subscribers_count: 3,
+              open_issues_count: 2,
+              language: "TypeScript",
+              license: { name: "MIT", spdx_id: "MIT" },
+              created_at: "2024-01-01T00:00:00Z",
+              pushed_at: "2026-12-01T00:00:00Z",
+              default_branch: "main",
+              private: false,
+              visibility: "public",
+              owner: { login: "org", avatar_url: "https://avatars.githubusercontent.com/u/1?v=4" },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.pathname.endsWith("/issues")) {
+          return new Response(
+            JSON.stringify([
+              {
+                number: 1,
+                state: "open",
+                created_at: "2026-11-01T00:00:00Z",
+                closed_at: null,
+                comments: 0,
+                user: { login: "alice" },
+              },
+              {
+                number: 2,
+                state: "open",
+                created_at: "2026-11-02T00:00:00Z",
+                closed_at: null,
+                comments: 0,
+                user: { login: "bob" },
+              },
+            ]),
+            { status: 200 },
+          );
+        }
+        if (url.pathname.endsWith("/stats/participation")) {
+          return new Response(JSON.stringify({ owner: [1], all: [2] }), { status: 200 });
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      }),
+    );
+
+    const result = await getAnalysis("org/zero-comments");
+    expect(result.issues.sampled).toBe(2);
+    expect(result.issues.unanswered).toBe(2);
+    expect(requestedUrls.some((p) => p.includes("/comments"))).toBe(false);
   });
 });

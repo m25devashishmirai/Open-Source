@@ -34,6 +34,7 @@ export function DashboardShell({
     collapsed,
     toggleCollapsed,
     hasSessionToken,
+    rateLimitInfo,
     openCommandPalette,
     openTokenModal,
     repoInput,
@@ -98,6 +99,21 @@ export function DashboardShell({
           ? "cached"
           : "connected";
 
+  const rateLimitSummary = rateLimitInfo
+    ? [
+        hasSessionToken ? "Session token" : "Anonymous GitHub API",
+        rateLimitInfo.remaining !== null && rateLimitInfo.limit !== null
+          ? `${rateLimitInfo.remaining}/${rateLimitInfo.limit} remaining`
+          : null,
+        rateLimitInfo.resetAt
+          ? `resets ${new Date(rateLimitInfo.resetAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+          : null,
+        analysis?.cache.source === "memory" ? "cached report active" : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : undefined;
+
   return (
     <div className="dashboard-shell">
       <Sidebar
@@ -117,7 +133,7 @@ export function DashboardShell({
           dark={dark}
           hasSessionToken={hasSessionToken}
           connectionState={connectionState}
-          connectionDetail={error || undefined}
+          connectionDetail={error || rateLimitSummary}
           onRetryConnection={() => void loadRepository(repoInput)}
           onToggleTheme={toggleTheme}
           onOpenMobileMenu={() => setMobileMenu(true)}

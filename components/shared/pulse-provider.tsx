@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import {
   createContext,
@@ -13,8 +14,12 @@ import {
 } from "react";
 import type { AssistantWaveState } from "@/components/assistant/assistant-wave";
 import type { AssistantMessage } from "@/components/assistant/pulse-assistant-panel";
-import { CommandPalette } from "@/components/dashboard/command-palette";
 import { runAssistantTurn } from "@/lib/assistant/assistant-engine";
+
+const CommandPalette = dynamic(
+  () => import("@/components/dashboard/command-palette").then((m) => m.CommandPalette),
+  { ssr: false },
+);
 import { normalizeConversationTurns } from "@/lib/assistant/conversation";
 import { assistantModelManager } from "@/lib/assistant/model-manager";
 import { FloatingAssistant } from "@/components/dashboard/floating-assistant";
@@ -27,6 +32,7 @@ import {
   subscribeToHistory,
   type NavItem,
   type Period,
+  type RateLimitSnapshot,
 } from "@/components/dashboard/formatters";
 import { SignatureCursor } from "@/components/dashboard/signature-cursor";
 import { TokenModal } from "@/components/dashboard/token-modal";
@@ -52,6 +58,7 @@ interface PulseContextValue {
   collapsed: boolean;
   toggleCollapsed: () => void;
   hasSessionToken: boolean;
+  rateLimitInfo: RateLimitSnapshot | null;
   openCommandPalette: () => void;
   openTokenModal: () => void;
   repoInput: string;
@@ -70,7 +77,7 @@ interface PulseContextValue {
   compareLoading: boolean;
   compareError: string;
   copyFeedback: string;
-  loadRepository: (value: string) => Promise<RepositoryAnalysis | null>;
+  loadRepository: (value: string, options?: { refresh?: boolean }) => Promise<RepositoryAnalysis | null>;
   selectRepository: (value: string, targetRoute?: string) => Promise<RepositoryAnalysis | null>;
   addComparison: (overrideInput?: string) => Promise<void>;
   removeComparison: (fullName: string) => void;
@@ -168,11 +175,14 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
   const [compareLoading, setCompareLoading] = useState(false);
   const [compareError, setCompareError] = useState("");
   const [copyFeedback, setCopyFeedback] = useState("");
+  const [rateLimitInfo, setRateLimitInfo] = useState<RateLimitSnapshot | null>(null);
 
   const [transitionPhase, setTransitionPhase] = useState<TransitionPhase>("idle");
   const [ghostRect, setGhostRect] = useState<GhostRect | null>(null);
   const dashboardSearchEl = useRef<HTMLElement | null>(null);
   const activeRequestId = useRef(0);
+  const repoAbortRef = useRef<AbortController | null>(null);
+  const inFlightRepoRef = useRef<{ key: string; promise: Promise<RepositoryAnalysis | null> } | null>(null);
   const transitionTimer = useRef<number | null>(null);
   const analysisRef = useRef<RepositoryAnalysis | null>(null);
   const comparisonLenRef = useRef(0);
@@ -216,43 +226,74 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
   );
   const cursorEnabled = useSyncExternalStore(subscribeToCursor, readCursorSnapshot, () => true);
 
-  const loadRepository = useCallback(async (value: string): Promise<RepositoryAnalysis | null> => {
-    const reqId = ++activeRequestId.current;
-    setLoading(true);
-    setError("");
-    try {
-      const result = await fetchRepositoryAnalysis(value);
-      if (reqId !== activeRequestId.current) return null;
-      setAnalysis(result);
-      setHealth(calculateHealth(result));
-      setRepoInput(result.repository.full_name);
-      if (typeof window !== "undefined") {
-        const nextHistory = [
-          result.repository.full_name,
-          ...parseHistory(localStorage.getItem("pulse-history") ?? "[]").filter(
-            (name) => name.toLowerCase() !== result.repository.full_name.toLowerCase(),
-          ),
-        ].slice(0, 8);
-        localStorage.setItem("pulse-history", JSON.stringify(nextHistory));
-        window.dispatchEvent(new Event("pulse-history-change"));
+  const loadRepository = useCallback(
+    async (value: string, options?: { refresh?: boolean }): Promise<RepositoryAnalysis | null> => {
+      const normalizedKey = value.trim().toLowerCase();
+      if (!options?.refresh && inFlightRepoRef.current?.key === normalizedKey) {
+        return inFlightRepoRef.current.promise;
       }
-      return result;
-    } catch (reason) {
-      if (reqId !== activeRequestId.current) return null;
-      setError(
-        reason instanceof Error && reason.name === "ZodError"
-          ? "Enter a repository as owner/name or paste its GitHub URL."
-          : reason instanceof Error
-            ? reason.message
-            : "Something went wrong while loading this repository.",
-      );
-      setAnalysis(null);
-      setHealth(null);
-      return null;
-    } finally {
-      if (reqId === activeRequestId.current) setLoading(false);
-    }
-  }, []);
+
+      repoAbortRef.current?.abort();
+      const controller = new AbortController();
+      repoAbortRef.current = controller;
+
+      const reqId = ++activeRequestId.current;
+      setLoading(true);
+      setError("");
+
+      const task: Promise<RepositoryAnalysis | null> = (async () => {
+        try {
+          const result = await fetchRepositoryAnalysis(value, {
+            signal: controller.signal,
+            refresh: options?.refresh,
+            onRateLimit: (meta) => setRateLimitInfo(meta),
+          });
+          if (reqId !== activeRequestId.current || controller.signal.aborted) return null;
+          setAnalysis(result);
+          setHealth(calculateHealth(result));
+          setRepoInput(result.repository.full_name);
+          if (typeof window !== "undefined") {
+            const nextHistory = [
+              result.repository.full_name,
+              ...parseHistory(localStorage.getItem("pulse-history") ?? "[]").filter(
+                (name) => name.toLowerCase() !== result.repository.full_name.toLowerCase(),
+              ),
+            ].slice(0, 8);
+            localStorage.setItem("pulse-history", JSON.stringify(nextHistory));
+            window.dispatchEvent(new Event("pulse-history-change"));
+          }
+          return result;
+        } catch (reason) {
+          if (
+            controller.signal.aborted ||
+            (reason instanceof Error && reason.name === "AbortError") ||
+            reqId !== activeRequestId.current
+          ) {
+            return null;
+          }
+          setError(
+            reason instanceof Error && reason.name === "ZodError"
+              ? "Enter a repository as owner/name or paste its GitHub URL."
+              : reason instanceof Error
+                ? reason.message
+                : "Something went wrong while loading this repository.",
+          );
+          setAnalysis(null);
+          setHealth(null);
+          return null;
+        } finally {
+          if (inFlightRepoRef.current?.key === normalizedKey) {
+            inFlightRepoRef.current = null;
+          }
+          if (reqId === activeRequestId.current) setLoading(false);
+        }
+      })();
+
+      inFlightRepoRef.current = { key: normalizedKey, promise: task };
+      return task;
+    },
+    [],
+  );
 
   const syncFromLocation = useCallback(async () => {
     if (typeof window === "undefined") return;
@@ -756,6 +797,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
     collapsed,
     toggleCollapsed: () => setCollapsed((prev) => !prev),
     hasSessionToken,
+    rateLimitInfo,
     openCommandPalette: () => setCommandPaletteOpen(true),
     openTokenModal: () => setTokenModalOpen(true),
     repoInput,

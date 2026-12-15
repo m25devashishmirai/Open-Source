@@ -165,6 +165,16 @@ export function ParticleWave() {
     let previous = 0;
     let slowFrames = 0;
     let stride = 1;
+    let activeCount = PARTICLE_COUNT;
+
+    // Pre-allocated typed buffers to avoid per-frame object allocations
+    const bufX = new Float32Array(PARTICLE_COUNT);
+    const bufY = new Float32Array(PARTICLE_COUNT);
+    const bufZ = new Float32Array(PARTICLE_COUNT);
+    const bufBand = new Uint8Array(PARTICLE_COUNT);
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      bufBand[i] = i % 14 === 0 ? 2 : i % 5 < 2 ? 0 : 1;
+    }
 
     const render = (now: number) => {
       context.clearRect(0, 0, width, height);
@@ -175,8 +185,9 @@ export function ParticleWave() {
         s.morphProgress = raw;
       }
 
+      const morphing = s.morphProgress < 1;
       const t = easeInOutCubic(s.morphProgress);
-      const dispersion = Math.sin(s.morphProgress * Math.PI) * (reduced.matches ? 0 : 1);
+      const dispersion = morphing ? Math.sin(s.morphProgress * Math.PI) * (reduced.matches ? 0 : 1) : 0;
       const angle = s.angle + s.pointerX * 0.55;
       const tilt = s.pointerY * 0.25;
       const sinA = Math.sin(angle);
@@ -184,21 +195,35 @@ export function ParticleWave() {
       const sinT = Math.sin(tilt);
       const cosT = Math.cos(tilt);
       const scale = Math.min(width * 0.36, height * 0.44);
+      const attract = s.hovering ? 1.03 : 1;
+      const cx = width / 2;
+      const cy = height / 2;
+
+      for (let i = 0; i < activeCount; i += stride) {
+        if (morphing) {
+          const a = sampleGeometry(s.fromKind, i, activeCount, s.angle);
+          const b = sampleGeometry(s.toKind, i, activeCount, s.angle);
+          const seed = seedOffsets[i];
+          bufX[i] = a.x + (b.x - a.x) * t + seed.dx * dispersion;
+          bufY[i] = a.y + (b.y - a.y) * t + seed.dy * dispersion;
+          bufZ[i] = a.z + (b.z - a.z) * t + seed.dz * dispersion;
+        } else {
+          const b = sampleGeometry(s.toKind, i, activeCount, s.angle);
+          bufX[i] = b.x;
+          bufY[i] = b.y;
+          bufZ[i] = b.z;
+        }
+      }
 
       for (let color = 0; color < 3; color++) {
         context.fillStyle = ["#7057F5", "#927DFF", "#C3F73A"][color];
         context.beginPath();
-        for (let i = stride === 1 ? 0 : color % stride; i < PARTICLE_COUNT; i += stride) {
-          const band = i % 14 === 0 ? 2 : i % 5 < 2 ? 0 : 1;
-          if (band !== color) continue;
+        for (let i = 0; i < activeCount; i += stride) {
+          if (bufBand[i] !== color) continue;
 
-          const a = sampleGeometry(s.fromKind, i, PARTICLE_COUNT, s.angle);
-          const b = sampleGeometry(s.toKind, i, PARTICLE_COUNT, s.angle);
-          const seed = seedOffsets[i];
-
-          const px = a.x + (b.x - a.x) * t + seed.dx * dispersion;
-          const py = a.y + (b.y - a.y) * t + seed.dy * dispersion;
-          const pz = a.z + (b.z - a.z) * t + seed.dz * dispersion;
+          const px = bufX[i];
+          const py = bufY[i];
+          const pz = bufZ[i];
 
           const rx = px * cosA - pz * sinA;
           const rz1 = px * sinA + pz * cosA;
@@ -206,9 +231,8 @@ export function ParticleWave() {
           const rz = py * sinT + rz1 * cosT;
 
           const perspective = 1 / (1 + rz * 0.24);
-          const attract = s.hovering ? 1.03 : 1;
-          const left = width / 2 + rx * scale * perspective * attract;
-          const top = height / 2 + (ry + rz * 0.18) * scale * perspective * attract;
+          const left = cx + rx * scale * perspective * attract;
+          const top = cy + (ry + rz * 0.18) * scale * perspective * attract;
           const size = (color === 2 ? 2.25 : 1.55) * perspective;
 
           context.moveTo(left + size, top);
@@ -253,6 +277,8 @@ export function ParticleWave() {
 
     const resize = new ResizeObserver(([entry]) => {
       ({ width, height } = entry.contentRect);
+      const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 8 : 8;
+      activeCount = width < 520 || cores <= 4 ? 540 : width < 960 ? 840 : PARTICLE_COUNT;
       const ratio = Math.min(devicePixelRatio || 1, 1.5);
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);

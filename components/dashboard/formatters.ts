@@ -83,13 +83,51 @@ export function setSessionGitHubToken(token: string): void {
   }
 }
 
-export async function fetchRepositoryAnalysis(repository: string): Promise<RepositoryAnalysis> {
+export interface RateLimitSnapshot {
+  limit: number | null;
+  remaining: number | null;
+  resetAt: number | null;
+}
+
+export async function fetchRepositoryAnalysis(
+  repository: string,
+  options?: {
+    signal?: AbortSignal;
+    refresh?: boolean;
+    onRateLimit?: (meta: RateLimitSnapshot) => void;
+  },
+): Promise<RepositoryAnalysis> {
   const name = parseRepositoryInput(repository);
   const token = getSessionGitHubToken();
-  const response = await fetch(
-    `/api/analyze/${name.split("/").map(encodeURIComponent).join("/")}`,
-    token ? { headers: { "x-github-token": token } } : undefined,
-  );
+  const basePath = `/api/analyze/${name.split("/").map(encodeURIComponent).join("/")}`;
+  const url = options?.refresh ? `${basePath}?refresh=1` : basePath;
+  const response = await fetch(url, {
+    headers: token ? { "x-github-token": token } : undefined,
+    signal: options?.signal,
+  });
+
+  if (options?.onRateLimit) {
+    const limitRaw = Number(response.headers.get("x-ratelimit-limit"));
+    const remainingRaw = Number(response.headers.get("x-ratelimit-remaining"));
+    const resetRaw = Number(response.headers.get("x-ratelimit-reset"));
+    if (
+      response.headers.has("x-ratelimit-limit") ||
+      response.headers.has("x-ratelimit-remaining")
+    ) {
+      options.onRateLimit({
+        limit: Number.isFinite(limitRaw) && response.headers.has("x-ratelimit-limit") ? limitRaw : null,
+        remaining:
+          Number.isFinite(remainingRaw) && response.headers.has("x-ratelimit-remaining")
+            ? remainingRaw
+            : null,
+        resetAt:
+          Number.isFinite(resetRaw) && response.headers.has("x-ratelimit-reset")
+            ? resetRaw * 1000
+            : null,
+      });
+    }
+  }
+
   const result = await response.json();
   if (!response.ok) throw new Error(result.error ?? "Could not load repository.");
   return result as RepositoryAnalysis;
