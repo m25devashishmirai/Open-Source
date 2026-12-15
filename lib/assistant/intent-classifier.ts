@@ -1,3 +1,4 @@
+import { isIssueDiscoveryQuestion } from "./issue-intelligence";
 import { detectDecisionType, type DecisionType } from "./recommendation-engine";
 
 export type AssistantIntent =
@@ -188,6 +189,10 @@ export function classifyIntent(rawQuestion: string, hasHistory = false): Classif
 
   if (FOLLOW_UP_RE.test(effectiveNorm) && hasHistory) {
     return finish("follow_up", effective, hasFormattingConstraint);
+  }
+
+  if (isIssueDiscoveryQuestion(effectiveNorm)) {
+    return finish("analytical_explanation", effective, hasFormattingConstraint);
   }
 
   const decisionType = detectDecisionType(effectiveNorm);

@@ -40,7 +40,12 @@ import { useReducedMotion } from "@/components/dashboard/use-reduced-motion";
 import { calculateHealth } from "@/lib/scoring/health";
 import { parseReportSearch } from "@/lib/validation/report";
 import { parseRepositoryInput } from "@/lib/validation/repository";
-import type { HealthScore, RepositoryAnalysis } from "@/types";
+import type {
+  HealthScore,
+  IssueDetail,
+  IssueSummary,
+  RepositoryAnalysis,
+} from "@/types";
 
 type TransitionPhase = "idle" | "intent" | "dissolve" | "reveal" | "reverse";
 
@@ -98,7 +103,14 @@ interface PulseContextValue {
   assistantBusy: boolean;
   assistantStatus: string;
   assistantWaveState: AssistantWaveState;
-  submitAssistantQuestion: (rawQuestion?: string) => Promise<void>;
+  floatingAssistantOpen: boolean;
+  setFloatingAssistantOpen: (open: boolean) => void;
+  attachedIssue: IssueDetail | null;
+  attachIssueToAssistant: (issue: IssueDetail | IssueSummary) => Promise<IssueDetail | null>;
+  clearAttachedIssue: () => void;
+  openAssistantWithIssue: (issue: IssueDetail | IssueSummary, initialPrompt?: string) => Promise<void>;
+  recommendedIssues: IssueSummary[];
+  submitAssistantQuestion: (rawQuestion?: string, issueOverride?: IssueDetail | null) => Promise<void>;
   stopAssistantGeneration: () => void;
   regenerateAssistantLast: () => void;
   clearAssistantConversation: () => void;
@@ -195,9 +207,21 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
   const [assistantBusy, setAssistantBusy] = useState(false);
   const [assistantStatus, setAssistantStatus] = useState("");
   const [assistantWaveState, setAssistantWaveState] = useState<AssistantWaveState>("idle");
+  const [floatingAssistantOpen, setFloatingAssistantOpen] = useState(false);
+  const [attachedIssuesByRepo, setAttachedIssuesByRepo] = useState<
+    Record<string, IssueDetail | null>
+  >({});
+  const [recommendedIssuesByRepo, setRecommendedIssuesByRepo] = useState<
+    Record<string, IssueSummary[]>
+  >({});
   const assistantAbortRef = useRef<AbortController | null>(null);
   const assistantReqSeqRef = useRef(0);
   const assistantRepoKey = analysis?.repository.full_name.toLowerCase() ?? "__none__";
+  const attachedIssue = attachedIssuesByRepo[assistantRepoKey] ?? null;
+  const recommendedIssues = useMemo(
+    () => recommendedIssuesByRepo[assistantRepoKey] ?? [],
+    [assistantRepoKey, recommendedIssuesByRepo],
+  );
   const assistantMessages = useMemo(
     () => assistantConversations[assistantRepoKey] ?? [],
     [assistantConversations, assistantRepoKey],
@@ -635,10 +659,52 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       [assistantRepoKey]: [],
     }));
+    setRecommendedIssuesByRepo((prev) => ({
+      ...prev,
+      [assistantRepoKey]: [],
+    }));
   }, [assistantRepoKey, stopAssistantGeneration]);
 
+  const attachIssueToAssistant = useCallback(
+    async (issue: IssueDetail | IssueSummary): Promise<IssueDetail | null> => {
+      const repoName = analysisRef.current?.repository.full_name;
+      if (!repoName) return null;
+      const targetKey = repoName.toLowerCase();
+      if ("body" in issue) {
+        setAttachedIssuesByRepo((prev) => ({ ...prev, [targetKey]: issue }));
+        return issue;
+      }
+      // Optimistically attach summary as detail, then hydrate full body + linked PRs
+      const optimistic: IssueDetail = { ...issue, body: issue.bodyPreview, linkedPulls: [] };
+      setAttachedIssuesByRepo((prev) => ({
+        ...prev,
+        [targetKey]: optimistic,
+      }));
+      try {
+        const token = getSessionGitHubToken();
+        const res = await fetch(
+          `/api/issues/detail?repo=${encodeURIComponent(repoName)}&number=${issue.number}`,
+          { headers: token ? { "x-github-token": token } : undefined },
+        );
+        if (res.ok) {
+          const detail = (await res.json()) as IssueDetail;
+          setAttachedIssuesByRepo((prev) => ({ ...prev, [targetKey]: detail }));
+          return detail;
+        }
+      } catch {
+        // Keep optimistic issue context if detail hydration fails
+      }
+      return optimistic;
+    },
+    [],
+  );
+
+  const clearAttachedIssue = useCallback(() => {
+    setAttachedIssuesByRepo((prev) => ({ ...prev, [assistantRepoKey]: null }));
+  }, [assistantRepoKey]);
+
   const submitAssistantQuestion = useCallback(
-    async (rawQuestion?: string) => {
+    async (rawQuestion?: string, issueOverride?: IssueDetail | null) => {
       const promptText = (rawQuestion ?? assistantDraft).trim();
       if (!promptText || assistantAbortRef.current) return;
 
@@ -727,6 +793,8 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
           period,
           authScope: hasSessionToken ? "auth" : "public",
           comparedSummaries,
+          attachedIssue: issueOverride ?? attachedIssue,
+          recommendedIssues,
           recentTurns: normalizeConversationTurns(
             existingHistory.map((m) => ({ role: m.role, text: m.text })),
           ),
@@ -763,6 +831,12 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (!result.aborted && assistantReqSeqRef.current === reqSeq && result.text) {
+          if (result.recommendedIssues && result.recommendedIssues.length > 0) {
+            setRecommendedIssuesByRepo((prev) => ({
+              ...prev,
+              [targetRepoKey]: result.recommendedIssues!,
+            }));
+          }
           upsertAssistantMsg(
             result.text,
             false,
@@ -783,7 +857,31 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
         }
       }
     },
-    [allCompared, analysis, assistantConversations, assistantDraft, assistantRepoKey, hasSessionToken, health, period],
+    [
+      allCompared,
+      analysis,
+      assistantConversations,
+      assistantDraft,
+      assistantRepoKey,
+      attachedIssue,
+      hasSessionToken,
+      health,
+      period,
+      recommendedIssues,
+    ],
+  );
+
+  const openAssistantWithIssue = useCallback(
+    async (issue: IssueDetail | IssueSummary, initialPrompt?: string) => {
+      const resolvedDetail = await attachIssueToAssistant(issue);
+      if (pathname !== "/dashboard/ai") {
+        setFloatingAssistantOpen(true);
+      }
+      if (initialPrompt) {
+        void submitAssistantQuestion(initialPrompt, resolvedDetail);
+      }
+    },
+    [attachIssueToAssistant, pathname, submitAssistantQuestion],
   );
 
   const regenerateAssistantLast = useCallback(() => {
@@ -833,6 +931,13 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
     assistantBusy,
     assistantStatus,
     assistantWaveState,
+    floatingAssistantOpen,
+    setFloatingAssistantOpen,
+    attachedIssue,
+    attachIssueToAssistant,
+    clearAttachedIssue,
+    openAssistantWithIssue,
+    recommendedIssues,
     submitAssistantQuestion,
     stopAssistantGeneration,
     regenerateAssistantLast,

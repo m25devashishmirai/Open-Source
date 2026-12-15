@@ -20,10 +20,6 @@ export function FloatingAssistant({
   health: HealthScore | null;
   loadingRepo?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const launcherRef = useRef<HTMLButtonElement>(null);
-
   const {
     assistantMessages,
     assistantDraft,
@@ -31,16 +27,22 @@ export function FloatingAssistant({
     assistantBusy,
     assistantStatus,
     assistantWaveState,
+    floatingAssistantOpen: open,
+    setFloatingAssistantOpen: setOpen,
+    attachedIssue,
+    clearAttachedIssue,
     submitAssistantQuestion,
     stopAssistantGeneration,
     regenerateAssistantLast,
     clearAssistantConversation,
   } = usePulse();
+  const [expanded, setExpanded] = useState(false);
+  const launcherRef = useRef<HTMLButtonElement>(null);
 
   const closeAssistant = useCallback(() => {
     setOpen(false);
     window.requestAnimationFrame(() => launcherRef.current?.focus());
-  }, []);
+  }, [setOpen]);
 
   return (
     <>
@@ -73,6 +75,8 @@ export function FloatingAssistant({
           busy={assistantBusy}
           statusLabel={assistantStatus}
           waveState={assistantWaveState}
+          attachedIssue={attachedIssue}
+          onClearAttachedIssue={clearAttachedIssue}
           onSubmit={(q) => void submitAssistantQuestion(q)}
           onStop={stopAssistantGeneration}
           onRegenerate={regenerateAssistantLast}

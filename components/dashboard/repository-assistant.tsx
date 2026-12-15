@@ -19,6 +19,8 @@ export function RepositoryAssistant({
     assistantBusy,
     assistantStatus,
     assistantWaveState,
+    attachedIssue,
+    clearAttachedIssue,
     submitAssistantQuestion,
     stopAssistantGeneration,
     regenerateAssistantLast,
@@ -38,6 +40,8 @@ export function RepositoryAssistant({
       busy={assistantBusy}
       statusLabel={assistantStatus}
       waveState={assistantWaveState}
+      attachedIssue={attachedIssue}
+      onClearAttachedIssue={clearAttachedIssue}
       onSubmit={(q) => void submitAssistantQuestion(q)}
       onStop={stopAssistantGeneration}
       onRegenerate={regenerateAssistantLast}
