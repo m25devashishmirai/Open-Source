@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 
 const API_BASE = "https://api.github.com";
 const RETRIES = 2;
@@ -13,6 +14,18 @@ export function withGitHubToken<T>(token: string | undefined, fn: () => Promise<
 
 export function hasRequestGitHubToken(): boolean {
   return Boolean(requestTokenStore.getStore());
+}
+
+/**
+ * Returns an isolated cache scope identifier without exposing the raw token.
+ * Anonymous / server-token requests share "public"; user-token requests get a
+ * one-way SHA-256 prefix so privileged responses never enter the shared public cache.
+ */
+export function getRequestTokenScope(): string {
+  const token = requestTokenStore.getStore();
+  if (!token) return "public";
+  const digest = createHash("sha256").update(token).digest("hex").slice(0, 16);
+  return `auth:${digest}`;
 }
 
 export interface GitHubRateLimitMeta {

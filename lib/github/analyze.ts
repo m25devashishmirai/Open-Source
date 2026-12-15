@@ -87,7 +87,7 @@ async function optionalSingle<T>(
 }
 
 export function assertPublicRepository(metadata: RepositoryMetadata): void {
-  if (metadata.private === true || metadata.visibility === "private") {
+  if (metadata.private !== false || metadata.visibility !== "public") {
     throw new GitHubApiError("Only public repositories are supported.", 403, null, "forbidden");
   }
 }
