@@ -112,7 +112,7 @@ export async function fetchIssueCandidates(
   repository: string,
   spec: IssueDiscoverySpec,
   signal: AbortSignal,
-): Promise<{ items: IssueSummary[]; scopeNote: string }> {
+): Promise<{ items: IssueSummary[]; scopeNote: string; noExactMatch?: boolean }> {
   if (typeof fetch !== "function" || typeof window === "undefined") {
     return { items: [], scopeNote: "Browser fetch unavailable." };
   }
@@ -154,25 +154,14 @@ export async function fetchIssueCandidates(
     filtered = filtered.filter((item) => new Date(item.createdAt).getTime() <= cutoff);
   }
 
-  // If strict label combo returned nothing, broaden once to open issues
-  if (filtered.length === 0 && spec.labels.length > 0) {
-    const fallbackQs = new URLSearchParams({
-      repo: repository,
-      state: "open",
-      sort: "updated",
-      direction: "desc",
-      page: "1",
-      perPage: "25",
-    });
-    const fallbackRes = await fetch(`/api/issues?${fallbackQs.toString()}`, { headers, signal });
-    if (fallbackRes.ok) {
-      const fallbackJson = (await fallbackRes.json()) as { items: IssueSummary[] };
-      filtered = fallbackJson.items.filter((i) => i.state === "open");
-      return {
-        items: filtered.slice(0, spec.limit),
-        scopeNote: `No open issues matched exact label filter (${spec.labels.join(", ")}); showing recent open issues from page 1 instead.`,
-      };
-    }
+  if (filtered.length === 0) {
+    return {
+      items: [],
+      noExactMatch: true,
+      scopeNote: spec.labels.length
+        ? `No open issues matched the exact filter (${spec.labels.join(", ")}${spec.q ? `, query "${spec.q}"` : ""}).`
+        : `No open issues matched your exact criteria in ${repository}.`,
+    };
   }
 
   const scopeNote =
@@ -181,9 +170,37 @@ export async function fetchIssueCandidates(
       : `Sampled ${data.items.length} recent open issues from ${repository}.`;
 
   return {
-    items: filtered.slice(0, Math.max(spec.limit, 5)),
+    items: filtered.slice(0, spec.limit),
     scopeNote,
   };
+}
+
+/**
+ * Reorders candidates to match the exact order of #Number references displayed in the assistant response,
+ * guaranteeing that ordinal follow-ups ("the second one") resolve the 2nd displayed issue.
+ */
+export function alignRecommendedOrder(
+  responseText: string,
+  candidates: ReadonlyArray<IssueSummary>,
+): IssueSummary[] {
+  if (candidates.length <= 1) return [...candidates];
+  const byNumber = new Map(candidates.map((c) => [c.number, c]));
+  const ordered: IssueSummary[] = [];
+  const seen = new Set<number>();
+  const re = /#(\d{1,7})\b/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(responseText)) !== null) {
+    const num = Number(match[1]);
+    const item = byNumber.get(num);
+    if (item && !seen.has(num)) {
+      seen.add(num);
+      ordered.push(item);
+    }
+  }
+  for (const c of candidates) {
+    if (!seen.has(c.number)) ordered.push(c);
+  }
+  return ordered;
 }
 
 export async function fetchIssueDiscussionContext(
@@ -321,9 +338,16 @@ export function buildIndividualIssueFallback(
     return `${assigneeNote} ${prNote}`;
   }
 
-  if (/\bshould\s+i\s+work\b/.test(q)) {
+  const hasMergedRelatedPr =
+    detail.linkedPulls.some((p) => p.merged) ||
+    comments.some((c) => /\bmerged\b[\s\S]{0,40}#\d+|\bfixed\s+in\s+#\d+/i.test(c.body));
+
+  if (/\bshould\s+i\s+work|\bworth\s+(solving|contributing)|\bcan\s+i\s+(pick\s+this\s+up|solve\s+this)\b|\bsuitable\s+for\s+beginners\b/.test(q)) {
     if (detail.state === "closed") {
       return `**No** — **#${detail.number}** is already closed, so it is not available for new work.`;
+    }
+    if (hasMergedRelatedPr) {
+      return `**Conditional** — verify whether the problem still exists before starting. A related pull request was merged, but **#${detail.number}** remains open. Reproduce it against the latest version first.`;
     }
     if (detail.assignees.length > 0 || detail.linkedPulls.some((p) => p.state === "open")) {
       return `**Conditional** — **#${detail.number}** is open, but ${
@@ -335,7 +359,7 @@ export function buildIndividualIssueFallback(
     if (!detail.body.trim()) {
       return `**Insufficient evidence** — **#${detail.number}** has no description body, so check linked comments or maintainer clarification before committing time.`;
     }
-    return `**Yes** — **#${detail.number}** (${detail.title}) is open, unassigned, and has ${detail.commentsCount} comment(s). Confirm there are no unlinked draft PRs in the discussion, then reproduce locally before opening a PR.`;
+    return `**Yes** — **#${detail.number}** (${detail.title}) is open, unassigned, and has ${detail.commentsCount} comment(s). Note that unassigned status does not guarantee availability; check the discussion and reproduce locally before opening a PR.`;
   }
 
   if (/\bsummarize\s+(the\s+)?discussion\b/.test(q)) {
@@ -343,11 +367,15 @@ export function buildIndividualIssueFallback(
       return `**#${detail.number}** has **${detail.commentsCount}** comments in the sampled view and no maintainer replies recorded yet.`;
     }
     const latestMaintainer = maintainerComments.at(-1);
+    const partialNote =
+      detail.commentsCount > comments.length
+        ? ` (showing ${comments.length} of ${detail.commentsCount} total comments)`
+        : "";
     return [
-      `**#${detail.number}** has **${detail.commentsCount}** comment(s) (${maintainerComments.length} from maintainers/collaborators in the sampled ${comments.length}).`,
+      `**#${detail.number}** has **${detail.commentsCount}** comment(s)${partialNote}, including **${maintainerComments.length}** from maintainers/collaborators.`,
       latestMaintainer
         ? `Latest maintainer note (@${latestMaintainer.author?.login ?? "maintainer"}): "${latestMaintainer.body.slice(0, 180).replace(/\s+/g, " ").trim()}"`
-        : `No verified maintainer/collaborator statement was found in the first ${comments.length} comments.`,
+        : `No verified maintainer/collaborator statement was found in the sampled comments.`,
     ].join("\n\n");
   }
 
@@ -359,13 +387,50 @@ export function buildIndividualIssueFallback(
           .join(", ")}.`
       : "";
 
+  const isStarterLabeled = detail.labels.some((l) =>
+    /good first issue|help wanted|starter|beginner/i.test(l.name),
+  );
+  const difficultyEst = isStarterLabeled
+    ? "Beginner (estimate based on starter labels)"
+    : detail.body.trim().length > 0
+      ? "Intermediate / Unknown (estimate; inspect linked code before starting)"
+      : "Unknown (insufficient description details)";
+
+  const partialDiscussionNote =
+    detail.commentsCount > comments.length
+      ? `Showing ${comments.length} of ${detail.commentsCount} comments (${maintainerComments.length} maintainer replies sampled).`
+      : `${detail.commentsCount} comment(s) (${maintainerComments.length} maintainer replies).`;
+
   return [
-    `**#${detail.number} — ${detail.title}** (${detail.state}) in **${repository}**`,
-    detail.bodyPreview ? `**Summary:** ${detail.bodyPreview}` : `No issue description body was provided.`,
-    `**Signals:** ${detail.labels.map((l) => `\`${l.name}\``).join(", ") || "No labels"} · ${
+    `**Issue #${detail.number} — ${detail.title}** (${detail.state}) in **${repository}**`,
+    `**What is happening?**\n${detail.body ? detail.body.slice(0, 420).trim() : "No issue description body was provided."}`,
+    `**Current discussion**\n${partialDiscussionNote}${
+      detail.linkedPulls.length > 0
+        ? ` Linked PRs: ${detail.linkedPulls.map((p) => `#${p.number} (${p.merged ? "merged" : p.state})`).join(", ")}.`
+        : ""
+    }`,
+    `**How to start**\n${
       detail.assignees.length > 0
-        ? `Assigned to ${detail.assignees.map((a) => `@${a.login}`).join(", ")}`
-        : "Unassigned"
-    } · ${detail.commentsCount} comments (${maintainerComments.length} maintainer replies sampled).${archNote}`,
+        ? `Coordinate with assigned contributor(s) (${detail.assignees.map((a) => `@${a.login}`).join(", ")}) before opening a duplicate PR.`
+        : `Reproduce the reported behavior locally and review any maintainer comments before implementing a fix.`
+    }${archNote}`,
+    `**Difficulty:** ${difficultyEst}`,
+  ].join("\n\n");
+}
+
+export function buildIssueComparisonFallback(
+  question: string,
+  repository: string,
+  recommendedIssues: ReadonlyArray<IssueSummary>,
+): string {
+  const pair = recommendedIssues.slice(0, 2);
+  if (pair.length < 2) {
+    return `Need at least two recommended issues in **${repository}** to compare.`;
+  }
+  const [a, b] = pair;
+  return [
+    `Comparison in **${repository}**:`,
+    `- **#${a.number} — ${a.title}**: ${a.state}, ${a.assignees.length ? "assigned" : "unassigned"}, ${a.commentsCount} comment(s), labels: ${a.labels.map((l) => l.name).join(", ") || "none"}.`,
+    `- **#${b.number} — ${b.title}**: ${b.state}, ${b.assignees.length ? "assigned" : "unassigned"}, ${b.commentsCount} comment(s), labels: ${b.labels.map((l) => l.name).join(", ") || "none"}.`,
   ].join("\n\n");
 }

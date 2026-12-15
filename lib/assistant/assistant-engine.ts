@@ -16,7 +16,9 @@ import { normalizeConversationTurns } from "./conversation";
 import { buildInstantConversationalResponse } from "./instant-responses";
 import { classifyIntent, type AssistantIntent } from "./intent-classifier";
 import {
+  alignRecommendedOrder,
   buildIndividualIssueFallback,
+  buildIssueComparisonFallback,
   fetchIssueCandidates,
   fetchIssueDiscussionContext,
   formatIssueDiscoveryFallback,
@@ -302,7 +304,9 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
   let discoveryScopeNote = "";
 
   if (analysis && health) {
-    if (!activeIssueDetail && recommendedIssues.length > 0) {
+    if (!activeIssueDetail && recommendedIssues.length > 0 && /\bcompare\b/i.test(classified.questionText)) {
+      // Comparison across recommended issues uses recommendedIssues directly
+    } else if (!activeIssueDetail && recommendedIssues.length > 0) {
       const referenced = resolveOrdinalIssue(classified.questionText, recommendedIssues);
       if (referenced) {
         const fetched = await fetchIssueDiscussionContext(
@@ -346,6 +350,13 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
         activeIssueDetail,
         activeIssueComments,
         architecture,
+      );
+    }
+    if (recommendedIssues.length >= 2 && /\bcompare\b/i.test(classified.questionText)) {
+      return buildIssueComparisonFallback(
+        classified.questionText,
+        analysis.repository.full_name,
+        recommendedIssues,
       );
     }
     if (discoveredIssues.length > 0 || isIssueDiscoveryQuestion(classified.questionText)) {
@@ -568,7 +579,10 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
         return {
           text: finalText,
           aborted: false,
-          recommendedIssues: discoveredIssues.length > 0 ? discoveredIssues : undefined,
+          recommendedIssues:
+            discoveredIssues.length > 0
+              ? alignRecommendedOrder(finalText, discoveredIssues)
+              : undefined,
           verdict:
             classified.intent === "decision_recommendation"
               ? extractVerdictBadge(finalText)

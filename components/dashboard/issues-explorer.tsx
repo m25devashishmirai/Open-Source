@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import Image from "next/image";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePulse } from "@/components/shared/pulse-provider";
 import type {
@@ -61,6 +62,7 @@ function sortOptionToParams(option: SortOption): {
 
 export function IssuesExplorer({ repository }: { repository: string }) {
   const { openAssistantWithIssue } = usePulse();
+  const searchParams = useSearchParams();
 
   // Read initial filter & drawer state from URL query params
   const [stateFilter, setStateFilter] = useState<"open" | "closed" | "all">(() => {
@@ -111,6 +113,11 @@ export function IssuesExplorer({ repository }: { repository: string }) {
     const num = Number(new URLSearchParams(window.location.search).get("issue"));
     return Number.isFinite(num) && num >= 1 ? Math.floor(num) : null;
   });
+  const [cursor, setCursor] = useState<string | undefined>(() => {
+    if (typeof window === "undefined") return undefined;
+    return new URLSearchParams(window.location.search).get("cursor") || undefined;
+  });
+  const [cursorHistory, setCursorHistory] = useState<(string | undefined)[]>([]);
 
   const [counts, setCounts] = useState<IssueCountsSummary | null>(null);
   const [countsLoading, setCountsLoading] = useState(false);
@@ -122,16 +129,22 @@ export function IssuesExplorer({ repository }: { repository: string }) {
 
   const triggerRowRef = useRef<HTMLButtonElement | null>(null);
 
+  const resetPagination = useCallback(() => {
+    setPage(1);
+    setCursor(undefined);
+    setCursorHistory([]);
+  }, []);
+
   // Debounce text search by 350ms and reset pagination when query changes
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedQ((prev) => {
-        if (prev !== searchInput.trim()) setPage(1);
+        if (prev !== searchInput.trim()) resetPagination();
         return searchInput.trim();
       });
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [searchInput]);
+  }, [resetPagination, searchInput]);
 
   // Sync filters & selected issue into URL query params without losing repo/tab
   useEffect(() => {
@@ -146,6 +159,8 @@ export function IssuesExplorer({ repository }: { repository: string }) {
     else url.searchParams.delete("perPage");
     if (page > 1) url.searchParams.set("page", String(page));
     else url.searchParams.delete("page");
+    if (cursor) url.searchParams.set("cursor", cursor);
+    else url.searchParams.delete("cursor");
     if (debouncedQ) url.searchParams.set("q", debouncedQ);
     else url.searchParams.delete("q");
     if (selectedLabels.length > 0) url.searchParams.set("labels", selectedLabels.join(","));
@@ -158,6 +173,7 @@ export function IssuesExplorer({ repository }: { repository: string }) {
   }, [
     activeIssueNumber,
     assignment,
+    cursor,
     debouncedQ,
     page,
     perPage,
@@ -167,16 +183,40 @@ export function IssuesExplorer({ repository }: { repository: string }) {
     stateFilter,
   ]);
 
+  // Sync activeIssueNumber when Next.js <Link> navigates to ?issue=...
+  const urlIssueParam = searchParams.get("issue");
+  useEffect(() => {
+    const num = Number(urlIssueParam);
+    const parsed = Number.isFinite(num) && num >= 1 ? Math.floor(num) : null;
+    queueMicrotask(() => {
+      setActiveIssueNumber((prev) => (prev === parsed ? prev : parsed));
+    });
+  }, [urlIssueParam]);
+
+  // Support Browser Back / Forward for issue detail drawer and filter URLs
+  useEffect(() => {
+    const onPopState = () => {
+      const sp = new URLSearchParams(window.location.search);
+      const num = Number(sp.get("issue"));
+      setActiveIssueNumber(Number.isFinite(num) && num >= 1 ? Math.floor(num) : null);
+      setCursor(sp.get("cursor") || undefined);
+      const p = Number(sp.get("page"));
+      setPage(Number.isFinite(p) && p >= 1 ? Math.floor(p) : 1);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
   // Reset filters/drawer when repository changes
   const prevRepoRef = useRef(repository);
   useEffect(() => {
     if (prevRepoRef.current.toLowerCase() !== repository.toLowerCase()) {
       prevRepoRef.current = repository;
-      setPage(1);
+      resetPagination();
       setActiveIssueNumber(null);
       setRepoLabels([]);
     }
-  }, [repository]);
+  }, [repository, resetPagination]);
 
   // Load summary counts and repository labels
   useEffect(() => {
@@ -231,6 +271,7 @@ export function IssuesExplorer({ repository }: { repository: string }) {
       perPage: String(perPage),
       assignment,
     });
+    if (cursor) qs.set("cursor", cursor);
     if (debouncedQ) qs.set("q", debouncedQ);
     if (selectedLabels.length > 0) qs.set("labels", selectedLabels.join(","));
     if (authorFilter.trim()) qs.set("author", authorFilter.trim());
@@ -268,6 +309,7 @@ export function IssuesExplorer({ repository }: { repository: string }) {
     assignment,
     authorFilter,
     createdAfter,
+    cursor,
     debouncedQ,
     page,
     perPage,
@@ -279,14 +321,17 @@ export function IssuesExplorer({ repository }: { repository: string }) {
     updatedAfter,
   ]);
 
-  const toggleLabel = useCallback((label: string) => {
-    setPage(1);
-    setSelectedLabels((prev) =>
-      prev.some((l) => l.toLowerCase() === label.toLowerCase())
-        ? prev.filter((l) => l.toLowerCase() !== label.toLowerCase())
-        : [...prev, label],
-    );
-  }, []);
+  const toggleLabel = useCallback(
+    (label: string) => {
+      resetPagination();
+      setSelectedLabels((prev) =>
+        prev.some((l) => l.toLowerCase() === label.toLowerCase())
+          ? prev.filter((l) => l.toLowerCase() !== label.toLowerCase())
+          : [...prev, label],
+      );
+    },
+    [resetPagination],
+  );
 
   const clearAllFilters = useCallback(() => {
     setStateFilter("open");
@@ -299,8 +344,8 @@ export function IssuesExplorer({ repository }: { repository: string }) {
     setAssigneeFilter("");
     setCreatedAfter("");
     setUpdatedAfter("");
-    setPage(1);
-  }, []);
+    resetPagination();
+  }, [resetPagination]);
 
   const hasActiveFilters =
     stateFilter !== "open" ||
@@ -340,7 +385,7 @@ export function IssuesExplorer({ repository }: { repository: string }) {
       onClick: () => {
         setStateFilter("open");
         setSelectedLabels([]);
-        setPage(1);
+        resetPagination();
       },
     },
     {
@@ -351,7 +396,7 @@ export function IssuesExplorer({ repository }: { repository: string }) {
       onClick: () => {
         setStateFilter("closed");
         setSelectedLabels([]);
-        setPage(1);
+        resetPagination();
       },
     },
     {
@@ -364,7 +409,7 @@ export function IssuesExplorer({ repository }: { repository: string }) {
       onClick: () => {
         setStateFilter("open");
         setSelectedLabels(["good first issue"]);
-        setPage(1);
+        resetPagination();
       },
     },
     {
@@ -377,7 +422,7 @@ export function IssuesExplorer({ repository }: { repository: string }) {
       onClick: () => {
         setStateFilter("open");
         setSelectedLabels(["help wanted"]);
-        setPage(1);
+        resetPagination();
       },
     },
   ];
@@ -425,7 +470,7 @@ export function IssuesExplorer({ repository }: { repository: string }) {
                 onClick={() => {
                   setSearchInput("");
                   setDebouncedQ("");
-                  setPage(1);
+                  resetPagination();
                 }}
                 aria-label="Clear search"
               >
@@ -443,7 +488,7 @@ export function IssuesExplorer({ repository }: { repository: string }) {
                   className={stateFilter === s ? "active" : ""}
                   onClick={() => {
                     setStateFilter(s);
-                    setPage(1);
+                    resetPagination();
                   }}
                 >
                   {s === "open" ? "Open" : s === "closed" ? "Closed" : "All"}
@@ -456,7 +501,7 @@ export function IssuesExplorer({ repository }: { repository: string }) {
               value={sortOption}
               onChange={(e) => {
                 setSortOption(e.target.value as SortOption);
-                setPage(1);
+                resetPagination();
               }}
             >
               <option value="newest">Newest</option>
@@ -471,7 +516,7 @@ export function IssuesExplorer({ repository }: { repository: string }) {
               value={perPage}
               onChange={(e) => {
                 setPerPage(Number(e.target.value) as 25 | 50 | 100);
-                setPage(1);
+                resetPagination();
               }}
             >
               <option value={25}>25 / page</option>
@@ -541,7 +586,7 @@ export function IssuesExplorer({ repository }: { repository: string }) {
                 className={assignment === a ? "active" : ""}
                 onClick={() => {
                   setAssignment(a);
-                  setPage(1);
+                  resetPagination();
                 }}
               >
                 {a === "all" ? "All assignees" : a === "unassigned" ? "Unassigned" : "Assigned"}
@@ -560,7 +605,7 @@ export function IssuesExplorer({ repository }: { repository: string }) {
                 value={authorFilter}
                 onChange={(e) => {
                   setAuthorFilter(e.target.value);
-                  setPage(1);
+                  resetPagination();
                 }}
               />
             </label>
@@ -572,7 +617,7 @@ export function IssuesExplorer({ repository }: { repository: string }) {
                 value={assigneeFilter}
                 onChange={(e) => {
                   setAssigneeFilter(e.target.value);
-                  setPage(1);
+                  resetPagination();
                 }}
               />
             </label>
@@ -583,7 +628,7 @@ export function IssuesExplorer({ repository }: { repository: string }) {
                 value={createdAfter}
                 onChange={(e) => {
                   setCreatedAfter(e.target.value);
-                  setPage(1);
+                  resetPagination();
                 }}
               />
             </label>
@@ -594,7 +639,7 @@ export function IssuesExplorer({ repository }: { repository: string }) {
                 value={updatedAfter}
                 onChange={(e) => {
                   setUpdatedAfter(e.target.value);
-                  setPage(1);
+                  resetPagination();
                 }}
               />
             </label>
@@ -660,17 +705,36 @@ export function IssuesExplorer({ repository }: { repository: string }) {
 
         {!listLoading && !listError && listData && listData.issuesEnabled && listData.items.length === 0 && (
           <div className="issue-empty-card">
-            <p>
-              {hasActiveFilters
-                ? "No issues matched your current search or filters."
-                : stateFilter === "open"
-                  ? `No open issues found in ${repository}.`
-                  : `No issues found in ${repository}.`}
-            </p>
-            {hasActiveFilters && (
-              <button type="button" className="issue-clear-all-btn" onClick={clearAllFilters}>
-                Clear filters
-              </button>
+            {listData.continuationAvailable && listData.nextCursor ? (
+              <>
+                <p>Scanned a batch of pull requests without reaching matching issues yet.</p>
+                <button
+                  type="button"
+                  className="issue-clear-all-btn"
+                  onClick={() => {
+                    setCursorHistory((prev) => [...prev, cursor]);
+                    setCursor(listData.nextCursor ?? undefined);
+                    setPage((p) => p + 1);
+                  }}
+                >
+                  Continue loading issues
+                </button>
+              </>
+            ) : (
+              <>
+                <p>
+                  {hasActiveFilters
+                    ? "No issues matched your current search or filters."
+                    : stateFilter === "open"
+                      ? `No open issues found in ${repository}.`
+                      : `No issues found in ${repository}.`}
+                </p>
+                {hasActiveFilters && (
+                  <button type="button" className="issue-clear-all-btn" onClick={clearAllFilters}>
+                    Clear filters
+                  </button>
+                )}
+              </>
             )}
           </div>
         )}
@@ -798,8 +862,21 @@ export function IssuesExplorer({ repository }: { repository: string }) {
             <div className="issue-pagination-btns">
               <button
                 type="button"
-                disabled={!listData.hasPrevPage || listLoading}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={(!listData.hasPrevPage && cursorHistory.length === 0 && page <= 1) || listLoading}
+                onClick={() => {
+                  if (cursorHistory.length > 0) {
+                    const prev = cursorHistory[cursorHistory.length - 1];
+                    setCursorHistory((h) => h.slice(0, -1));
+                    setCursor(prev);
+                    setPage((p) => Math.max(1, p - 1));
+                  } else if (listData.prevCursor) {
+                    setCursor(listData.prevCursor);
+                    setPage((p) => Math.max(1, p - 1));
+                  } else {
+                    setCursor(undefined);
+                    setPage((p) => Math.max(1, p - 1));
+                  }
+                }}
               >
                 <ChevronLeft size={15} />
                 Previous
@@ -807,7 +884,13 @@ export function IssuesExplorer({ repository }: { repository: string }) {
               <button
                 type="button"
                 disabled={!listData.hasNextPage || listLoading}
-                onClick={() => setPage((p) => p + 1)}
+                onClick={() => {
+                  if (listData.nextCursor) {
+                    setCursorHistory((h) => [...h, cursor]);
+                    setCursor(listData.nextCursor);
+                  }
+                  setPage((p) => p + 1);
+                }}
               >
                 Next
                 <ChevronRight size={15} />

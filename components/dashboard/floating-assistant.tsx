@@ -2,7 +2,7 @@
 
 import { Sparkles } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePulse } from "@/components/shared/pulse-provider";
 import type { HealthScore, RepositoryAnalysis } from "@/types";
 
@@ -43,6 +43,14 @@ export function FloatingAssistant({
     setOpen(false);
     window.requestAnimationFrame(() => launcherRef.current?.focus());
   }, [setOpen]);
+
+  useEffect(() => {
+    const onIssueLinkClick = () => {
+      if (open) setOpen(false);
+    };
+    window.addEventListener("pulse-issue-link-click", onIssueLinkClick);
+    return () => window.removeEventListener("pulse-issue-link-click", onIssueLinkClick);
+  }, [open, setOpen]);
 
   return (
     <>

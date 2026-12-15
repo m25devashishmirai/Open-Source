@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { SafeMarkdown } from "@/components/shared/safe-markdown";
 import type { IssueComment, IssueCommentsResponse, IssueDetail } from "@/types";
 import { formatDate, getSessionGitHubToken } from "./formatters";
@@ -55,6 +56,8 @@ const QUICK_AI_ACTIONS = [
   { label: "Summarize discussion", prompt: "Summarize the discussion on this issue, distinguishing maintainer statements from contributor comments." },
   { label: "Assess difficulty", prompt: "Assess the estimated difficulty and required skills to work on this issue, and check if anyone is already working on it." },
   { label: "Suggest approach", prompt: "Suggest an evidence-based contribution plan and how I could test a fix for this issue." },
+  { label: "Should I contribute?", prompt: "Should I work on this issue? Give a clear Yes/No/Conditional verdict with evidence." },
+  { label: "Draft comment", prompt: "Draft a concise, polite GitHub comment asking to work on this issue." },
 ] as const;
 
 export function IssueDetailDrawer({
@@ -134,6 +137,8 @@ export function IssueDetailDrawer({
 
   useEffect(() => {
     if (!issueNumber) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -141,7 +146,10 @@ export function IssueDetailDrawer({
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [issueNumber, onClose]);
 
   const loadMoreComments = async () => {
@@ -165,9 +173,9 @@ export function IssueDetailDrawer({
     }
   };
 
-  if (!issueNumber) return null;
+  if (!issueNumber || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
       className="issue-drawer-backdrop"
       role="presentation"
@@ -444,6 +452,7 @@ export function IssueDetailDrawer({
           )}
         </div>
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }

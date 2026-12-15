@@ -4,14 +4,17 @@ import { GET as issueCountsGet } from "@/app/api/issues/counts/route";
 import { GET as issueDetailGet } from "@/app/api/issues/detail/route";
 import { GET as issuesListGet } from "@/app/api/issues/route";
 import {
+  alignRecommendedOrder,
   buildIndividualIssueFallback,
+  buildIssueComparisonFallback,
+  fetchIssueCandidates,
   formatIssueDiscoveryFallback,
   isIssueDiscoveryQuestion,
   parseIssueDiscoverySpec,
   resolveOrdinalIssue,
 } from "@/lib/assistant/issue-intelligence";
 import { clearMemoryCache } from "@/lib/cache/memory";
-import { clearGitHubEtagCache } from "@/lib/github/client";
+import { clearGitHubEtagCache, withGitHubToken } from "@/lib/github/client";
 import type { IssueComment, IssueDetail, IssueSummary } from "@/types";
 
 function makeRepoMetadataResponse(overrides?: Record<string, unknown>) {
@@ -257,5 +260,220 @@ describe("Phase 2C.1 GitHub Issue Explorer & Pulse AI Issue Intelligence", () =>
     expect(
       buildIndividualIssueFallback("Draft a comment asking to work on it", "vercel/next.js", detail, comments),
     ).toContain("#202");
+  });
+
+  it("supports GraphQL cursor pagination for 24,766+ issues and REST continuation past 1,000 records", async () => {
+    // 1. Authenticated GraphQL pagination (24,766 closed issues, forward + backward)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input.toString());
+        if (url.pathname === "/repos/vercel/next.js") {
+          return new Response(JSON.stringify(makeRepoMetadataResponse()), { status: 200 });
+        }
+        if (url.pathname === "/graphql") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as {
+            variables?: { after?: string | null; before?: string | null; first?: number | null };
+          };
+          const after = body.variables?.after;
+          const before = body.variables?.before;
+          if (after === "expired-cursor") {
+            return new Response(
+              JSON.stringify({ errors: [{ message: "Invalid cursor", type: "NOT_FOUND" }] }),
+              { status: 200 },
+            );
+          }
+          const startNum = after ? 9000 : before ? 10000 : 10000;
+          const nodes = Array.from({ length: 25 }, (_, i) => ({
+            number: startNum - i,
+            title: `GraphQL Issue #${startNum - i}`,
+            state: "CLOSED" as const,
+            url: `https://github.com/vercel/next.js/issues/${startNum - i}`,
+            createdAt: "2026-10-01T00:00:00Z",
+            updatedAt: "2026-11-01T00:00:00Z",
+            bodyText: "Closed issue details",
+            comments: { totalCount: 1 },
+            author: null,
+            assignees: { nodes: [] },
+            labels: { nodes: [] },
+            milestone: null,
+          }));
+          return new Response(
+            JSON.stringify({
+              data: {
+                repository: {
+                  hasIssuesEnabled: true,
+                  issues: {
+                    totalCount: 24766,
+                    pageInfo: {
+                      hasNextPage: true,
+                      hasPreviousPage: Boolean(after),
+                      startCursor: "c-start",
+                      endCursor: "c-end-page1",
+                    },
+                    nodes,
+                  },
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      }),
+    );
+
+    const gqlPage1 = await withGitHubToken("ghp_gql_test", () =>
+      issuesListGet(new Request("http://localhost/api/issues?repo=vercel/next.js&state=closed&perPage=25")),
+    );
+    expect(gqlPage1.status).toBe(200);
+    const gqlJson1 = await gqlPage1.json();
+    expect(gqlJson1.source).toBe("graphql");
+    expect(gqlJson1.totalCount).toBe(24766);
+    expect(gqlJson1.nextCursor).toBe("gql:after:c-end-page1");
+
+    const gqlPage2 = await withGitHubToken("ghp_gql_test", () =>
+      issuesListGet(
+        new Request(
+          `http://localhost/api/issues?repo=vercel/next.js&state=closed&perPage=25&cursor=${encodeURIComponent(gqlJson1.nextCursor)}`,
+        ),
+      ),
+    );
+    const gqlJson2 = await gqlPage2.json();
+    expect(gqlJson2.items[0].number).toBe(9000);
+    expect(gqlJson2.hasPrevPage).toBe(true);
+
+    const badCursorRes = await withGitHubToken("ghp_gql_test", () =>
+      issuesListGet(
+        new Request(
+          "http://localhost/api/issues?repo=vercel/next.js&state=closed&cursor=gql%3Aafter%3Aexpired-cursor",
+        ),
+      ),
+    );
+    expect(badCursorRes.status).toBe(400);
+
+    // 2. Anonymous REST continuation past 1,000 upstream records without rescanning page 1
+    clearMemoryCache();
+    const fetchedRestPages: number[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(typeof input === "string" ? input : input.toString());
+        if (url.pathname === "/repos/vercel/next.js") {
+          return new Response(JSON.stringify(makeRepoMetadataResponse()), { status: 200 });
+        }
+        if (url.pathname === "/repos/vercel/next.js/issues") {
+          const restPage = Number(url.searchParams.get("page") ?? "1");
+          fetchedRestPages.push(restPage);
+          // Pages 1..8 are 100% pull requests; Page 9..13 have pure issues (past 800-1,200+ upstream records)
+          const isPrPage = restPage <= 8;
+          const rows = Array.from({ length: 100 }, (_, idx) =>
+            makeRawIssue(restPage * 1000 + idx, isPrPage),
+          );
+          return new Response(JSON.stringify(rows), { status: 200 });
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      }),
+    );
+
+    const restPage1 = await issuesListGet(
+      new Request("http://localhost/api/issues?repo=vercel/next.js&state=open&perPage=25"),
+    );
+    const restJson1 = await restPage1.json();
+    expect(restJson1.source).toBe("rest");
+    expect(restJson1.items.length).toBe(25);
+    expect(restJson1.items[0].number).toBe(9000);
+    expect(restJson1.nextCursor).toBe("rest:9:25:2");
+
+    // Next cursor resumes directly at restPage=9, offset=25 (never rescanning pages 1..8)
+    fetchedRestPages.length = 0;
+    const restPage2 = await issuesListGet(
+      new Request(
+        `http://localhost/api/issues?repo=vercel/next.js&state=open&perPage=25&cursor=${encodeURIComponent(restJson1.nextCursor)}`,
+      ),
+    );
+    const restJson2 = await restPage2.json();
+    expect(fetchedRestPages).toEqual([9]);
+    expect(restJson2.items[0].number).toBe(9025);
+    expect(restJson2.nextCursor).toBe("rest:9:50:3");
+  });
+
+  it("aligns ranked order, enforces Conditional verdict on merged related PRs, and avoids silent substitutions", async () => {
+    const candidates: IssueSummary[] = [
+      {
+        number: 10,
+        title: "First candidate",
+        state: "open",
+        htmlUrl: "https://github.com/vercel/next.js/issues/10",
+        createdAt: "2026-12-01T00:00:00Z",
+        updatedAt: "2026-12-10T00:00:00Z",
+        commentsCount: 0,
+        author: null,
+        assignees: [],
+        labels: [],
+        milestone: null,
+        bodyPreview: "",
+      },
+      {
+        number: 20,
+        title: "Second candidate",
+        state: "open",
+        htmlUrl: "https://github.com/vercel/next.js/issues/20",
+        createdAt: "2026-12-01T00:00:00Z",
+        updatedAt: "2026-12-10T00:00:00Z",
+        commentsCount: 1,
+        author: null,
+        assignees: [],
+        labels: [],
+        milestone: null,
+        bodyPreview: "",
+      },
+    ];
+    const reordered = alignRecommendedOrder("1. #20 — Second\n2. #10 — First", candidates);
+    expect(reordered.map((c) => c.number)).toEqual([20, 10]);
+    expect(resolveOrdinalIssue("Explain the second one", reordered)?.number).toBe(10);
+
+    // Merged related PR on an open issue (#53473 regression) -> Conditional verdict
+    const openWithMergedPr: IssueDetail = {
+      ...candidates[0],
+      number: 53473,
+      body: "Issue still open.",
+      linkedPulls: [
+        {
+          number: 68770,
+          title: "Related fix",
+          state: "closed",
+          merged: true,
+          htmlUrl: "https://github.com/vercel/next.js/pull/68770",
+        },
+      ],
+    };
+    const verdict = buildIndividualIssueFallback(
+      "Should I work on this issue?",
+      "vercel/next.js",
+      openWithMergedPr,
+      [],
+    );
+    expect(verdict).toContain("Conditional");
+    expect(verdict).toContain("related pull request was merged, but **#53473** remains open");
+
+    // Comparison fallback
+    expect(buildIssueComparisonFallback("Compare the first and second", "vercel/next.js", reordered)).toContain(
+      "#20",
+    );
+
+    // No silent substitution when exact discovery filter returns 0 matches
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ items: [], totalCount: 0, searchLimited: false, issuesEnabled: true }), { status: 200 })),
+    );
+    vi.stubGlobal("window", {});
+    const emptyDiscovery = await fetchIssueCandidates(
+      "vercel/next.js",
+      parseIssueDiscoverySpec("Find three beginner-friendly issues"),
+      new AbortController().signal,
+    );
+    expect(emptyDiscovery.items).toEqual([]);
+    expect(emptyDiscovery.noExactMatch).toBe(true);
   });
 });
