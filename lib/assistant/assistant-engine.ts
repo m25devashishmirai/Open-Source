@@ -1,5 +1,10 @@
-import type { HealthScore, RepositoryAnalysis } from "@/types";
-import { buildQuestionContext, type ConversationTurn } from "./context-builder";
+import type { HealthScore, RepositoryAnalysis, RepositoryArchitecture } from "@/types";
+import {
+  buildQuestionContext,
+  estimateTokens,
+  type ComparisonSummaryInput,
+  type ConversationTurn,
+} from "./context-builder";
 import { buildInstantConversationalResponse } from "./instant-responses";
 import { classifyIntent, type AssistantIntent } from "./intent-classifier";
 import { assistantModelManager } from "./model-manager";
@@ -13,6 +18,9 @@ export interface AssistantMetrics {
   availabilityMs: number;
   sessionInitMs: number;
   contextMs: number;
+  contextPayloadBytes: number;
+  approxInputTokens: number;
+  approxOutputTokens: number;
   timeToFirstTokenMs: number;
   totalMs: number;
   cacheHit: boolean;
@@ -31,6 +39,9 @@ export interface AskAssistantParams {
   analysis: RepositoryAnalysis | null;
   health: HealthScore | null;
   period?: number;
+  authScope?: string;
+  architecture?: RepositoryArchitecture | null;
+  comparedSummaries?: ComparisonSummaryInput[];
   recentTurns?: ConversationTurn[];
   signal: AbortSignal;
   slowInitFallbackMs?: number;
@@ -47,6 +58,9 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
     analysis,
     health,
     period = 12,
+    authScope = "public",
+    architecture = null,
+    comparedSummaries,
     recentTurns = [],
     signal,
     slowInitFallbackMs = DEFAULT_SLOW_INIT_FALLBACK_MS,
@@ -57,6 +71,15 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
   const classified = classifyIntent(question, recentTurns.length > 0);
   const nowMs = () =>
     Math.max(0, (typeof performance !== "undefined" ? performance.now() : Date.now()) - totalStart);
+
+  const makeMetrics = (
+    partial: Omit<AssistantMetrics, "intent" | "classificationMs" | "totalMs">,
+  ): AssistantMetrics => ({
+    intent: classified.intent,
+    classificationMs: classified.classificationMs,
+    totalMs: nowMs(),
+    ...partial,
+  });
 
   // 1. Instant conversational turns (greetings, farewell, gratitude, help, unsupported)
   if (
@@ -73,18 +96,18 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
     return {
       text,
       aborted: false,
-      metrics: {
-        intent: classified.intent,
+      metrics: makeMetrics({
         path: "instant",
-        classificationMs: classified.classificationMs,
         availabilityMs: 0,
         sessionInitMs: 0,
         contextMs: 0,
+        contextPayloadBytes: 0,
+        approxInputTokens: 0,
+        approxOutputTokens: estimateTokens(text),
         timeToFirstTokenMs: nowMs(),
-        totalMs: nowMs(),
         cacheHit: false,
         reusedSession: false,
-      },
+      }),
     };
   }
 
@@ -94,18 +117,18 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
     return {
       text,
       aborted: false,
-      metrics: {
-        intent: classified.intent,
+      metrics: makeMetrics({
         path: "instant",
-        classificationMs: classified.classificationMs,
         availabilityMs: 0,
         sessionInitMs: 0,
         contextMs: 0,
+        contextPayloadBytes: 0,
+        approxInputTokens: 0,
+        approxOutputTokens: estimateTokens(text),
         timeToFirstTokenMs: nowMs(),
-        totalMs: nowMs(),
         cacheHit: false,
         reusedSession: false,
-      },
+      }),
     };
   }
 
@@ -120,28 +143,35 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
     return {
       text,
       aborted: false,
-      metrics: {
-        intent: classified.intent,
+      metrics: makeMetrics({
         path: "report",
-        classificationMs: classified.classificationMs,
         availabilityMs: 0,
         sessionInitMs: 0,
         contextMs: 0,
+        contextPayloadBytes: 0,
+        approxInputTokens: 0,
+        approxOutputTokens: estimateTokens(text),
         timeToFirstTokenMs: nowMs(),
-        totalMs: nowMs(),
         cacheHit: false,
         reusedSession: false,
-      },
+      }),
     };
   }
 
   // 3. Response cache for repeatable analytical/summary questions (skip context-dependent follow-ups)
+  const comparisonFingerprint =
+    comparedSummaries && comparedSummaries.length > 1
+      ? comparedSummaries.map((c) => c.repository.toLowerCase()).sort().join(",")
+      : "";
+
   const cacheKey =
     classified.intent !== "follow_up"
       ? assistantResponseCache.buildKey({
           repository: analysis.repository.full_name,
           analyzedAt: analysis.analyzedAt,
           period,
+          authScope,
+          comparisonFingerprint,
           normalizedQuestion: classified.normalizedText,
         })
       : null;
@@ -152,18 +182,18 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
       return {
         text: cached.text,
         aborted: false,
-        metrics: {
-          intent: classified.intent,
+        metrics: makeMetrics({
           path: "cache",
-          classificationMs: classified.classificationMs,
           availabilityMs: 0,
           sessionInitMs: 0,
           contextMs: 0,
+          contextPayloadBytes: 0,
+          approxInputTokens: 0,
+          approxOutputTokens: estimateTokens(cached.text),
           timeToFirstTokenMs: nowMs(),
-          totalMs: nowMs(),
           cacheHit: true,
           reusedSession: false,
-        },
+        }),
       };
     }
   }
@@ -176,18 +206,18 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
       text: "",
       aborted: true,
       errorKind: "aborted",
-      metrics: {
-        intent: classified.intent,
+      metrics: makeMetrics({
         path: "fallback",
-        classificationMs: classified.classificationMs,
         availabilityMs: availability.durationMs,
         sessionInitMs: 0,
         contextMs: 0,
+        contextPayloadBytes: 0,
+        approxInputTokens: 0,
+        approxOutputTokens: 0,
         timeToFirstTokenMs: 0,
-        totalMs: nowMs(),
         cacheHit: false,
         reusedSession: false,
-      },
+      }),
     };
   }
 
@@ -203,33 +233,36 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
       text,
       aborted: false,
       errorKind: availability.state === "unsupported" ? "unsupported" : undefined,
-      metrics: {
-        intent: classified.intent,
+      metrics: makeMetrics({
         path: "report",
-        classificationMs: classified.classificationMs,
         availabilityMs: availability.durationMs,
         sessionInitMs: 0,
         contextMs: 0,
+        contextPayloadBytes: 0,
+        approxInputTokens: 0,
+        approxOutputTokens: estimateTokens(text),
         timeToFirstTokenMs: nowMs(),
-        totalMs: nowMs(),
         cacheHit: false,
         reusedSession: false,
-      },
+      }),
     };
   }
 
-  const { prompt, contextMs } = buildQuestionContext({
+  const { prompt, contextMs, contextPayloadBytes, approxInputTokens } = buildQuestionContext({
     question: classified.questionText,
     intent: classified.intent,
     analysis,
     health,
     recentTurns,
+    architecture,
+    comparedSummaries,
   });
 
   onStatus?.("Generating response...");
-  const repoKey = analysis.repository.full_name.toLowerCase();
+  const repoKey = `${authScope}::${analysis.repository.full_name.toLowerCase()}`;
 
   let receivedChunk = false;
+  let lastStreamedText = "";
   let slowTimer: ReturnType<typeof setTimeout> | null = null;
   let timedOutFallback = false;
 
@@ -249,6 +282,7 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
       signal,
       onChunk: (acc) => {
         receivedChunk = true;
+        lastStreamedText = acc;
         if (slowTimer) {
           clearTimeout(slowTimer);
           slowTimer = null;
@@ -266,18 +300,18 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
         text: "",
         aborted: true,
         errorKind: "aborted",
-        metrics: {
-          intent: classified.intent,
+        metrics: makeMetrics({
           path: "fallback",
-          classificationMs: classified.classificationMs,
           availabilityMs: availability.durationMs,
           sessionInitMs: 0,
           contextMs,
+          contextPayloadBytes,
+          approxInputTokens,
+          approxOutputTokens: 0,
           timeToFirstTokenMs: 0,
-          totalMs: nowMs(),
           cacheHit: false,
           reusedSession: false,
-        },
+        }),
       };
     }
 
@@ -292,18 +326,18 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
         text,
         aborted: false,
         errorKind: "timeout",
-        metrics: {
-          intent: classified.intent,
+        metrics: makeMetrics({
           path: "fallback",
-          classificationMs: classified.classificationMs,
           availabilityMs: availability.durationMs,
           sessionInitMs: 0,
           contextMs,
+          contextPayloadBytes,
+          approxInputTokens,
+          approxOutputTokens: estimateTokens(text),
           timeToFirstTokenMs: nowMs(),
-          totalMs: nowMs(),
           cacheHit: false,
           reusedSession: false,
-        },
+        }),
       };
     }
 
@@ -315,18 +349,18 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
       return {
         text: finalText,
         aborted: false,
-        metrics: {
-          intent: classified.intent,
+        metrics: makeMetrics({
           path: raceResult.streamed ? "model-stream" : "model-sync",
-          classificationMs: classified.classificationMs,
           availabilityMs: availability.durationMs,
           sessionInitMs: raceResult.sessionInitMs,
           contextMs,
+          contextPayloadBytes,
+          approxInputTokens,
+          approxOutputTokens: estimateTokens(finalText),
           timeToFirstTokenMs: raceResult.timeToFirstTokenMs,
-          totalMs: nowMs(),
           cacheHit: false,
           reusedSession: raceResult.reusedSession,
-        },
+        }),
       };
     }
   } catch {
@@ -336,18 +370,39 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
         text: "",
         aborted: true,
         errorKind: "aborted",
-        metrics: {
-          intent: classified.intent,
+        metrics: makeMetrics({
           path: "fallback",
-          classificationMs: classified.classificationMs,
           availabilityMs: availability.durationMs,
           sessionInitMs: 0,
           contextMs,
+          contextPayloadBytes,
+          approxInputTokens,
+          approxOutputTokens: 0,
           timeToFirstTokenMs: 0,
-          totalMs: nowMs(),
           cacheHit: false,
           reusedSession: false,
-        },
+        }),
+      };
+    }
+    // Preserve partially streamed response if stream broke mid-generation
+    if (receivedChunk && lastStreamedText.trim()) {
+      const preserved = `${lastStreamedText.trim()}\n\n*Stream interrupted before completion. You can retry to generate a full response.*`;
+      return {
+        text: preserved,
+        aborted: false,
+        errorKind: "generation_failed",
+        metrics: makeMetrics({
+          path: "model-stream",
+          availabilityMs: availability.durationMs,
+          sessionInitMs: 0,
+          contextMs,
+          contextPayloadBytes,
+          approxInputTokens,
+          approxOutputTokens: estimateTokens(preserved),
+          timeToFirstTokenMs: nowMs(),
+          cacheHit: false,
+          reusedSession: false,
+        }),
       };
     }
   }
@@ -363,17 +418,17 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
     text: fallbackText,
     aborted: false,
     errorKind: "generation_failed",
-    metrics: {
-      intent: classified.intent,
+    metrics: makeMetrics({
       path: "fallback",
-      classificationMs: classified.classificationMs,
       availabilityMs: availability.durationMs,
       sessionInitMs: 0,
       contextMs,
+      contextPayloadBytes,
+      approxInputTokens,
+      approxOutputTokens: estimateTokens(fallbackText),
       timeToFirstTokenMs: nowMs(),
-      totalMs: nowMs(),
       cacheHit: false,
       reusedSession: false,
-    },
+    }),
   };
 }

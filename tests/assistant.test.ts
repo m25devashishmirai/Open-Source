@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runAssistantTurn } from "@/lib/assistant/assistant-engine";
+import { buildQuestionContext } from "@/lib/assistant/context-builder";
 import { classifyIntent } from "@/lib/assistant/intent-classifier";
 import { assistantModelManager, type LocalLanguageModel } from "@/lib/assistant/model-manager";
 import { assistantResponseCache } from "@/lib/assistant/response-cache";
@@ -269,5 +270,92 @@ describe("Pulse AI session reuse, streaming, caching & cancellation", () => {
     const aborted = await abortedPromise;
     expect(aborted.aborted).toBe(true);
     expect(aborted.errorKind).toBe("aborted");
+  });
+
+  it("qualifies low metric coverage, scopes context size, preserves interrupted streams, and isolates auth scopes", async () => {
+    const analysis = makeSampleAnalysis("facebook/react");
+    const lowCoverageHealth: HealthScore = {
+      score: 99,
+      coverage: 15,
+      metrics: [
+        { key: "engagement", label: "Community engagement", score: 99, weight: 0.15, explanation: "High" },
+        { key: "activity", label: "Commit activity", score: null, weight: 0.2, explanation: "Pending" },
+      ],
+    };
+
+    const lowCov = await runAssistantTurn({
+      question: "what is the health score?",
+      analysis,
+      health: lowCoverageHealth,
+      signal: new AbortController().signal,
+    });
+    expect(lowCov.text).toContain("99/100");
+    expect(lowCov.text).toContain("15%");
+    expect(lowCov.text).toContain("insufficient evidence");
+
+    // Context scoping: issue question omits release history and shrinks payload vs full JSON
+    const fullSize = JSON.stringify(analysis).length;
+    const issueCtx = buildQuestionContext({
+      question: "how quickly are issues answered?",
+      intent: "analytical_explanation",
+      analysis,
+      health: sampleHealth,
+      recentTurns: [{ role: "user", text: "What is the bus factor?" }],
+    });
+    expect(issueCtx.contextPayloadBytes).toBeLessThan(fullSize);
+    expect(issueCtx.prompt).not.toContain("19.3.1");
+    expect(issueCtx.prompt).toContain("What is the bus factor?");
+
+    // Interrupted stream preserves partial chunks + notice
+    setMockLanguageModel({
+      availability: async () => "available",
+      create: async () => ({
+        prompt: async () => "unused",
+        async *promptStreaming() {
+          yield "Partial insight about React.";
+          throw new Error("Stream dropped");
+        },
+        destroy: () => undefined,
+      }),
+    });
+    const interrupted = await runAssistantTurn({
+      question: "is this repository actively maintained?",
+      analysis,
+      health: sampleHealth,
+      authScope: "auth",
+      signal: new AbortController().signal,
+    });
+    expect(interrupted.errorKind).toBe("generation_failed");
+    expect(interrupted.text).toContain("Partial insight about React.");
+    expect(interrupted.text).toContain("Stream interrupted");
+
+    // Auth scope isolation in response cache
+    setMockLanguageModel(undefined);
+    const anonFallback = await runAssistantTurn({
+      question: "how can this repository improve?",
+      analysis,
+      health: sampleHealth,
+      authScope: "public",
+      signal: new AbortController().signal,
+    });
+    expect(anonFallback.metrics.cacheHit).toBe(false);
+
+    const authMiss = await runAssistantTurn({
+      question: "how can this repository improve?",
+      analysis,
+      health: sampleHealth,
+      authScope: "auth",
+      signal: new AbortController().signal,
+    });
+    expect(authMiss.metrics.cacheHit).toBe(false);
+
+    const authHit = await runAssistantTurn({
+      question: "how can this repository improve?",
+      analysis,
+      health: sampleHealth,
+      authScope: "auth",
+      signal: new AbortController().signal,
+    });
+    expect(authHit.metrics.cacheHit).toBe(true);
   });
 });

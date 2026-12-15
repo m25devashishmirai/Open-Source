@@ -3234,3 +3234,33 @@
   box-shadow: none;
   z-index: 1;
 }
+
+.assistant-md-table-wrap {
+  margin: 10px 0;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.assistant-md-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.assistant-md-table-wrap th,
+.assistant-md-table-wrap td {
+  padding: 8px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+
+.assistant-md-table-wrap th {
+  font-weight: 600;
+  color: var(--text);
+  background: var(--surface-raised);
+}
+
+.assistant-md-table-wrap tr:last-child td {
+  border-bottom: 0;
+}

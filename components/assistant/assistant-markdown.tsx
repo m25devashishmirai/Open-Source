@@ -49,6 +49,7 @@ export function AssistantMarkdown({ content }: { content: string }) {
         const lines = block.split("\n").map((l) => l.trimEnd());
         const elements: React.ReactNode[] = [];
         let listItems: { ordered: boolean; text: string }[] = [];
+        let tableRows: string[][] = [];
 
         const flushList = (key: string) => {
           if (!listItems.length) return;
@@ -64,12 +65,60 @@ export function AssistantMarkdown({ content }: { content: string }) {
           listItems = [];
         };
 
+        const flushTable = (key: string) => {
+          if (tableRows.length < 2) {
+            for (const row of tableRows) {
+              elements.push(<p key={`${key}-p-${elements.length}`}>{renderInline(row.join(" | "))}</p>);
+            }
+            tableRows = [];
+            return;
+          }
+          const [header, ...rest] = tableRows;
+          const isDivider = (row: string[]) => row.every((cell) => /^:?-{2,}:?$/.test(cell.trim()));
+          const bodyRows = isDivider(rest[0]) ? rest.slice(1) : rest;
+          elements.push(
+            <div key={key} className="assistant-md-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    {header.map((cell, cIdx) => (
+                      <th key={cIdx}>{renderInline(cell)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {bodyRows.map((row, rIdx) => (
+                    <tr key={rIdx}>
+                      {row.map((cell, cIdx) => (
+                        <td key={cIdx}>{renderInline(cell)}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>,
+          );
+          tableRows = [];
+        };
+
         lines.forEach((line, lineIdx) => {
           const trimmed = line.trim();
           if (!trimmed) {
             flushList(`list-${blockIdx}-${lineIdx}`);
+            flushTable(`tbl-${blockIdx}-${lineIdx}`);
             return;
           }
+          if (/^\|.+\|$/.test(trimmed)) {
+            flushList(`list-${blockIdx}-${lineIdx}`);
+            const cells = trimmed
+              .slice(1, -1)
+              .split("|")
+              .map((c) => c.trim());
+            tableRows.push(cells);
+            return;
+          }
+          flushTable(`tbl-${blockIdx}-${lineIdx}`);
+
           const ulMatch = /^[-*]\s+(.*)$/.exec(trimmed);
           const olMatch = /^\d+\.\s+(.*)$/.exec(trimmed);
           if (ulMatch) {
@@ -97,6 +146,7 @@ export function AssistantMarkdown({ content }: { content: string }) {
           }
         });
         flushList(`list-end-${blockIdx}`);
+        flushTable(`tbl-end-${blockIdx}`);
         return <React.Fragment key={blockIdx}>{elements}</React.Fragment>;
       })}
     </div>

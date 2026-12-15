@@ -14,9 +14,13 @@ function resolveDirectMetric(
 
   switch (metricKey) {
     case "health_score":
-      return health.score === null
-        ? `**${name}** does not have enough available signals to compute a health score (${health.coverage}% coverage).`
-        : `**${name}**'s health score is **${health.score}/100**, based on **${availableMetrics.length} of ${health.metrics.length}** available signals (**${health.coverage}%** coverage).`;
+      if (health.score === null) {
+        return `**${name}** does not have enough available signals to compute a health score (${health.coverage}% coverage).`;
+      }
+      if (health.coverage < 50) {
+        return `The health score for **${name}** is **${health.score}/100**, but only **${health.coverage}%** of weighted metrics are available (${availableMetrics.length} of ${health.metrics.length} signals). There is insufficient evidence to make a reliable overall assessment.`;
+      }
+      return `**${name}**'s health score is **${health.score}/100**, based on **${availableMetrics.length} of ${health.metrics.length}** available signals (**${health.coverage}%** coverage).`;
 
     case "coverage":
       return `**${name}** has **${health.coverage}%** metric coverage (**${availableMetrics.length} of ${health.metrics.length}** weighted signals available).${
@@ -50,8 +54,14 @@ function resolveDirectMetric(
       return `**${name}** was created on **${formatDate(repo.created_at)}**.`;
 
     case "commits": {
+      if (analysis.activity.coverage === "pending") {
+        return `Weekly commit statistics for **${name}** are still being prepared by GitHub (HTTP 202 pending).`;
+      }
+      if (analysis.activity.coverage === "rate_limited") {
+        return `Weekly commit statistics for **${name}** were rate-limited by GitHub.`;
+      }
       if (analysis.activity.weekly.length === 0) {
-        return `Weekly commit activity is unavailable for **${name}** (GitHub stats are still computing or unavailable).`;
+        return `Weekly commit activity is unavailable for **${name}** (${analysis.activity.coverage}).`;
       }
       const commits12w = analysis.activity.weekly.slice(-12).reduce((sum, w) => sum + w.total, 0);
       return `**${name}** recorded **${commits12w.toLocaleString()}** commits over the last 12 weeks (${analysis.activity.weekly.length} weeks available).`;
@@ -200,7 +210,9 @@ export function resolveReportResponse(
       return `**${name}** has insufficient data to compute a health score (${health.coverage}% coverage).`;
     }
     const lines = [
-      `**${name}** scores **${health.score}/100** (${health.coverage}% coverage).`,
+      health.coverage < 50
+        ? `The health score for **${name}** is **${health.score}/100**, but only **${health.coverage}%** of weighted metrics are available. There is insufficient evidence for a reliable overall assessment.`
+        : `**${name}** scores **${health.score}/100** (${health.coverage}% coverage).`,
     ];
     if (weak.length > 0) {
       lines.push(
