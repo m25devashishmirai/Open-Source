@@ -1,9 +1,12 @@
+import { detectDecisionType, type DecisionType } from "./recommendation-engine";
+
 export type AssistantIntent =
   | "greeting"
   | "farewell"
   | "gratitude"
   | "help"
   | "direct_metric"
+  | "decision_recommendation"
   | "repository_summary"
   | "analytical_explanation"
   | "follow_up"
@@ -38,6 +41,7 @@ export interface ClassificationResult {
   normalizedText: string;
   questionText: string;
   metricKey?: DirectMetricKey;
+  decisionType?: DecisionType;
   classificationMs: number;
 }
 
@@ -135,11 +139,13 @@ export function classifyIntent(rawInput: string, hasHistory = false): Classifica
     intent: AssistantIntent,
     questionText = trimmed,
     metricKey?: DirectMetricKey,
+    decisionType?: DecisionType,
   ): ClassificationResult => ({
     intent,
     normalizedText: normalizeQuestionText(questionText),
     questionText,
     metricKey,
+    decisionType,
     classificationMs: Math.max(0, (typeof performance !== "undefined" ? performance.now() : Date.now()) - start),
   });
 
@@ -163,6 +169,11 @@ export function classifyIntent(rawInput: string, hasHistory = false): Classifica
 
   if (FOLLOW_UP_RE.test(effectiveNorm) && hasHistory) {
     return finish("follow_up", effective);
+  }
+
+  const decisionType = detectDecisionType(effectiveNorm);
+  if (decisionType) {
+    return finish("decision_recommendation", effective, undefined, decisionType);
   }
 
   const metricKey = detectDirectMetric(effectiveNorm);

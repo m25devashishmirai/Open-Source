@@ -10,7 +10,7 @@ export interface ModelSession {
   promptStreaming?: (
     text: string,
     options?: { signal?: AbortSignal },
-  ) => AsyncIterable<string>;
+  ) => AsyncIterable<string | Uint8Array>;
   destroy: () => void;
 }
 
@@ -148,9 +148,17 @@ export class AssistantModelManager {
       if (typeof activeSession.promptStreaming === "function") {
         let accumulated = "";
         let firstTokenMs = 0;
+        const decoder = typeof TextDecoder !== "undefined" ? new TextDecoder("utf-8") : null;
         const stream = activeSession.promptStreaming(params.prompt, { signal: params.signal });
-        for await (const chunk of stream) {
+        for await (const rawChunk of stream) {
           if (params.signal.aborted) break;
+          const chunk =
+            typeof rawChunk === "string"
+              ? rawChunk
+              : decoder
+                ? decoder.decode(rawChunk, { stream: true })
+                : String(rawChunk);
+          if (!chunk) continue;
           if (!firstTokenMs) {
             firstTokenMs = Math.max(
               0,
@@ -164,6 +172,13 @@ export class AssistantModelManager {
             accumulated += chunk;
           }
           params.onChunk?.(accumulated);
+        }
+        if (decoder) {
+          const tail = decoder.decode();
+          if (tail) {
+            accumulated += tail;
+            params.onChunk?.(accumulated);
+          }
         }
         return {
           text: accumulated,

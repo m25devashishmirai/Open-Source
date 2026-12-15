@@ -64,6 +64,9 @@ Open [http://localhost:3000](http://localhost:3000). By default Pulse analyzes `
 | `REPOSITORY_CACHE_TTL` | No | Repository metadata cache in seconds (default `3600`). |
 | `ANALYTICS_CACHE_TTL` | No | Complete analysis cache in seconds (default `1800`). |
 | `MEMORY_CACHE_MAX_ENTRIES` | No | Maximum bounded entries in the server-side in-memory LRU cache (default `120`). |
+| `GEMINI_API_KEY` | No | Optional server-only Google Gemini API key for Pulse AI external reasoning (`gemini-3.8-flash`). Never sent to the browser. |
+| `PULSE_AI_PROVIDER` | No | External AI provider identifier (default `gemini`). |
+| `PULSE_AI_MODEL` | No | Model ID for the configured external AI provider (default `gemini-3.8-flash`). |
 
 Pulse runs completely database-free with zero database setup required. Unauthenticated public API requests work without configuration, subject to GitHub's lower anonymous rate limit. Never commit `.env.local`.
 
@@ -94,6 +97,8 @@ Pull requests run the same checks in GitHub Actions, with Chromium installed for
 ## API
 
 `GET /api/analyze/{owner}/{repository}` returns normalized repository metadata, weekly commit activity, sampled issues and their first-response outcomes, sampled pull requests, top contributors, releases, analysis time, and cache expiry/source (`"fresh"` or `"memory"`). Invalid identifiers return 400; inaccessible or private repositories return 403/404; GitHub rate-limit and API errors retain their HTTP status with a safe message.
+
+`POST /api/assistant` streams SSE responses for repository-scoped questions using the configured server-side external AI provider (Google Gemini `gemini-3.8-flash` via `@google/genai` by default), with per-IP rate limiting (`20 req/min`) and report-context validation. When `GEMINI_API_KEY` is unset, Pulse AI automatically falls back to browser `LanguageModel` (if available) and deterministic decision/report intelligence.
 
 ## Caching, rate limits, and reliability
 

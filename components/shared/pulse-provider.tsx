@@ -623,7 +623,12 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
       let pendingStreamText: string | null = null;
       let streamFlushTimer: number | null = null;
 
-      const upsertAssistantMsg = (text: string, streaming: boolean) => {
+      const upsertAssistantMsg = (
+        text: string,
+        streaming: boolean,
+        error = false,
+        verdict?: AssistantMessage["verdict"],
+      ) => {
         if (assistantReqSeqRef.current !== reqSeq) return;
         setAssistantConversations((prev) => {
           const list = prev[targetRepoKey] ?? [];
@@ -631,18 +636,41 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
           return {
             ...prev,
             [targetRepoKey]: exists
-              ? list.map((m) => (m.id === assistantMsgId ? { ...m, text, streaming } : m))
-              : [...list, { id: assistantMsgId, role: "assistant", text, streaming }],
+              ? list.map((m) =>
+                  m.id === assistantMsgId ? { ...m, text, streaming, error, verdict } : m,
+                )
+              : [...list, { id: assistantMsgId, role: "assistant", text, streaming, error, verdict }],
           };
         });
       };
 
       try {
+        const comparedSummaries =
+          allCompared.length > 1
+            ? allCompared.map((item) => {
+                const itemHealth = calculateHealth(item);
+                const commits12w =
+                  item.activity.weekly.length > 0
+                    ? item.activity.weekly.slice(-12).reduce((sum, w) => sum + w.total, 0)
+                    : null;
+                return {
+                  repository: item.repository.full_name,
+                  healthScore: itemHealth.score,
+                  coveragePct: itemHealth.coverage,
+                  commits12w,
+                  medianResponseHours: item.issues.medianFirstResponseHours,
+                  medianMergeHours: item.pulls.medianMergeHours ?? null,
+                };
+              })
+            : undefined;
+
         const result = await runAssistantTurn({
           question: promptText,
           analysis,
           health,
           period,
+          authScope: hasSessionToken ? "auth" : "public",
+          comparedSummaries,
           recentTurns: existingHistory.slice(-4).map((m) => ({ role: m.role, text: m.text })),
           signal: controller.signal,
           onStatus: (status) => {
@@ -677,7 +705,14 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (!result.aborted && assistantReqSeqRef.current === reqSeq && result.text) {
-          upsertAssistantMsg(result.text, false);
+          upsertAssistantMsg(
+            result.text,
+            false,
+            result.errorKind === "generation_failed" ||
+              result.errorKind === "timeout" ||
+              result.errorKind === "rate_limited",
+            result.verdict,
+          );
         }
       } finally {
         window.clearTimeout(timeout);
@@ -689,7 +724,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
         }
       }
     },
-    [analysis, assistantConversations, assistantDraft, assistantRepoKey, health, period],
+    [allCompared, analysis, assistantConversations, assistantDraft, assistantRepoKey, hasSessionToken, health, period],
   );
 
   const regenerateAssistantLast = useCallback(() => {

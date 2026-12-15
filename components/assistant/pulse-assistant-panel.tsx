@@ -2,14 +2,17 @@
 
 import {
   Activity,
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
   GitBranch,
   GitPullRequest,
+  HelpCircle,
   Maximize2,
   Minimize2,
   RotateCcw,
@@ -18,10 +21,12 @@ import {
   Trash2,
   Users,
   X,
+  XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AssistantMarkdown } from "@/components/assistant/assistant-markdown";
 import { AssistantWave, type AssistantWaveState } from "@/components/assistant/assistant-wave";
+import type { DecisionVerdict } from "@/lib/assistant/recommendation-engine";
 import type { HealthScore, RepositoryAnalysis } from "@/types";
 
 export interface AssistantMessage {
@@ -29,6 +34,8 @@ export interface AssistantMessage {
   role: "user" | "assistant";
   text: string;
   streaming?: boolean;
+  error?: boolean;
+  verdict?: DecisionVerdict;
 }
 
 interface PulseAssistantPanelProps {
@@ -52,12 +59,51 @@ interface PulseAssistantPanelProps {
   onClear: () => void;
 }
 
-const SUGGESTIONS = [
-  { icon: <Activity size={16} />, text: "What affects the health score?" },
-  { icon: <Clock size={16} />, text: "How quickly are issues answered?" },
-  { icon: <GitPullRequest size={16} />, text: "How long do pull requests take?" },
-  { icon: <Users size={16} />, text: "Who maintains most of the code?" },
-];
+function VerdictBadge({ verdict }: { verdict: DecisionVerdict }) {
+  const meta =
+    verdict === "YES"
+      ? { cls: "yes", label: "Recommended", Icon: CheckCircle2 }
+      : verdict === "NO"
+        ? { cls: "no", label: "Not recommended", Icon: XCircle }
+        : verdict === "CONDITIONAL"
+          ? { cls: "conditional", label: "Conditional", Icon: AlertTriangle }
+          : { cls: "insufficient", label: "Insufficient evidence", Icon: HelpCircle };
+  const Icon = meta.Icon;
+  return (
+    <span className={`ai-verdict-pill ${meta.cls}`}>
+      <Icon size={13} aria-hidden="true" />
+      <span>{meta.label}</span>
+    </span>
+  );
+}
+
+function buildContextAwareSuggestions(
+  analysis: RepositoryAnalysis | null,
+  health: HealthScore | null,
+) {
+  if (!analysis || !health) return [];
+  const items: { icon: React.ReactNode; text: string }[] = [];
+
+  if (health.score !== null) {
+    items.push({ icon: <Activity size={16} />, text: "What affects the health score?" });
+  }
+  if (analysis.issues.coverage === "sampled" && analysis.issues.medianFirstResponseHours != null) {
+    items.push({ icon: <Clock size={16} />, text: "How quickly are issues answered?" });
+  }
+  if (analysis.pulls.coverage === "sampled" && analysis.pulls.medianMergeHours != null) {
+    items.push({ icon: <GitPullRequest size={16} />, text: "How long do pull requests take?" });
+  }
+  if (analysis.contributors.coverage === "top-100" && analysis.contributors.totalSampled > 0) {
+    items.push({ icon: <Users size={16} />, text: "Who maintains most of the code?" });
+  }
+  if (items.length < 4 && analysis.activity.weekly.length > 0) {
+    items.push({ icon: <Activity size={16} />, text: "Is this project actively maintained?" });
+  }
+  if (items.length < 4) {
+    items.push({ icon: <GitPullRequest size={16} />, text: "What data is missing?" });
+  }
+  return items.slice(0, 4);
+}
 
 export function PulseAssistantPanel({
   mode,
@@ -88,6 +134,7 @@ export function PulseAssistantPanel({
 
   const inConversation = messages.length > 0;
   const hasStreamingMessage = messages.some((m) => m.streaming);
+  const suggestions = buildContextAwareSuggestions(analysis, health);
 
   useEffect(() => {
     if (!open || mode !== "floating") return;
@@ -156,8 +203,8 @@ export function PulseAssistantPanel({
               type="button"
               className="ai-icon-btn"
               onClick={onClear}
-              aria-label="Clear conversation"
-              title="Clear conversation"
+              aria-label="New chat"
+              title="New chat"
             >
               <Trash2 size={15} />
             </button>
@@ -207,9 +254,9 @@ export function PulseAssistantPanel({
             )}
           </div>
 
-          {analysis && (
+          {analysis && suggestions.length > 0 && (
             <div className="ai-suggestions" role="list">
-              {SUGGESTIONS.map((item) => (
+              {suggestions.map((item) => (
                 <button
                   key={item.text}
                   type="button"
@@ -242,6 +289,11 @@ export function PulseAssistantPanel({
                 </span>
               )}
               <div className="ai-msg-content">
+                {msg.role === "assistant" && msg.verdict && !msg.streaming && (
+                  <div className="ai-verdict-row">
+                    <VerdictBadge verdict={msg.verdict} />
+                  </div>
+                )}
                 {msg.role === "assistant" ? (
                   <AssistantMarkdown content={msg.text} />
                 ) : (
@@ -261,10 +313,10 @@ export function PulseAssistantPanel({
                       {copiedId === msg.id ? <Check size={12} /> : <Copy size={12} />}
                       {copiedId === msg.id ? "Copied" : "Copy"}
                     </button>
-                    {idx === messages.length - 1 && !busy && (
-                      <button type="button" onClick={onRegenerate} title="Regenerate response">
+                    {(idx === messages.length - 1 || msg.error) && !busy && (
+                      <button type="button" onClick={onRegenerate} title="Retry response">
                         <RotateCcw size={12} />
-                        Regenerate
+                        {msg.error ? "Retry" : "Regenerate"}
                       </button>
                     )}
                   </div>
@@ -327,7 +379,10 @@ export function PulseAssistantPanel({
           maxLength={800}
         />
         <div className="ai-composer-bar">
-          <span className={`ai-context-pill ${contextState.kind}`}>
+          <span
+            className={`ai-context-pill ${contextState.kind}`}
+            title="Uses public repository metrics only. GitHub tokens and private data are never sent to AI providers."
+          >
             <i aria-hidden="true" />
             {contextState.label}
           </span>
