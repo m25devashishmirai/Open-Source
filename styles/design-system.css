@@ -5299,9 +5299,59 @@
 }
 
 .arch-insp-btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--surface);
+  border-color: rgba(245, 245, 250, 0.72);
+  color: #ffffff;
+  font-weight: 500;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+}
+
+.arch-insp-btn.primary svg {
+  color: currentColor;
+}
+
+.arch-insp-btn.primary:hover:not(:disabled) {
+  background: var(--purple-soft);
+  border-color: var(--purple);
+}
+
+.arch-insp-btn.primary:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.arch-insp-btn.primary:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(146, 125, 255, 0.25);
+}
+
+.arch-insp-btn.primary:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.theme-light .arch-insp-btn.primary {
+  background: var(--purple-soft);
+  border-color: rgba(112, 87, 245, 0.42);
+  color: var(--purple-hover);
+}
+
+.theme-light .arch-insp-btn.primary:hover:not(:disabled) {
+  background: #e3ddff;
+  border-color: var(--purple);
+  color: #4b31d1;
+}
+
+.theme-light .arch-insp-btn.primary:active:not(:disabled) {
+  background: #d8d0ff;
+  border-color: var(--purple-hover);
+  color: #4229bd;
+}
+
+.theme-light .arch-insp-btn.primary:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(112, 87, 245, 0.22);
 }
 
 .arch-inspector-section {
