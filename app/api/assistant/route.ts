@@ -38,7 +38,8 @@ function checkRateLimit(clientKey: string): { allowed: boolean; retryAfterSec: n
 const AssistantRequestSchema = z.object({
   repository: z.string().min(3).max(140),
   question: z.string().trim().min(1).max(MAX_USER_QUESTION_CHARS),
-  reportContext: z.string().min(2).max(8000),
+  reportContext: z.string().min(2).max(20_000),
+  maxTokens: z.coerce.number().int().min(256).max(6144).optional().default(1536),
   recentTurns: z
     .array(
       z.object({
@@ -120,6 +121,7 @@ export async function POST(request: Request) {
     } = await provider.streamCompletion({
       systemPrompt: PULSE_AI_SYSTEM_PROMPT,
       userPrompt,
+      maxTokens: parsedBody.maxTokens,
       signal: request.signal,
     });
 

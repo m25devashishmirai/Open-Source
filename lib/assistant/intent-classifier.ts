@@ -36,10 +36,25 @@ export type DirectMetricKey =
   | "missing_metrics"
   | "zero_score_meaning";
 
+export type IssueSolverIntent =
+  | "explain_bug"
+  | "simplify_explanation"
+  | "explain_root_cause"
+  | "show_reproduction"
+  | "generate_fix"
+  | "find_relevant_files"
+  | "explain_existing_code"
+  | "guide_implementation"
+  | "generate_tests"
+  | "how_to_run_tests"
+  | "review_solution"
+  | "prepare_pr";
+
 export interface ClassificationResult {
   intent: AssistantIntent;
   metricKey?: DirectMetricKey;
   decisionType?: DecisionType;
+  solverIntent?: IssueSolverIntent;
   hasFormattingConstraint: boolean;
   questionText: string;
   normalizedText: string;
@@ -143,6 +158,50 @@ function detectDirectMetric(q: string): DirectMetricKey | undefined {
   return undefined;
 }
 
+export function detectSolverIntent(q: string): IssueSolverIntent | undefined {
+  if (
+    /\b(fix\s+(this|it)|how\s+to\s+fix|fix\s+code|its\s+fix|write\s+(the\s+)?patch|generate\s+(a\s+)?fix|propose\s+(a\s+)?(\w+\s+)?fix|give\s+me\s+(the\s+)?(solution|final\s+code|fix)|give\s+code|can\s+you\s+solve|solve\s+(it|this)|tell\s+me\s+exactly\s+what\s+to\s+change|proposed\s+patch)\b/.test(
+      q,
+    )
+  ) {
+    return "generate_fix";
+  }
+  if (/\b(generate\s+(regression\s+)?tests?|write\s+a?\s*(regression\s+)?test|test\s+cases?)\b/.test(q)) {
+    return "generate_tests";
+  }
+  if (/\b(how\s+do\s+i\s+run|how\s+to\s+run|run\s+the\s+tests?)\b/.test(q)) {
+    return "how_to_run_tests";
+  }
+  if (/\b(which\s+files?|where\s+should\s+i\s+make\s+changes|find\s+relevant\s+files)\b/.test(q)) {
+    return "find_relevant_files";
+  }
+  if (/\b(show\s+me\s+(the\s+)?(relevant\s+)?(existing\s+)?code|explain\s+existing\s+code)\b/.test(q)) {
+    return "explain_existing_code";
+  }
+  if (/\b(what\s+is\s+causing|why\s+is\s+this\s+happening|root\s+cause)\b/.test(q)) {
+    return "explain_root_cause";
+  }
+  if (/\b(simple\s+words|beginner|simpler\s+terms|like\s+i\s+am\s+a\s+beginner)\b/.test(q)) {
+    return "simplify_explanation";
+  }
+  if (/\b(guide\s+me|step\s+by\s+step|suggest\s+approach|how\s+should\s+i\s+(start|approach))\b/.test(q)) {
+    return "guide_implementation";
+  }
+  if (/\b(prepare\s+(a\s+)?(pull\s+request|pr)|submit\s+a\s+pr|include\s+in\s+my\s+pull\s+request)\b/.test(q)) {
+    return "prepare_pr";
+  }
+  if (/\b(review\s+(my|the|this)\s+(solution|patch|fix))\b/.test(q)) {
+    return "review_solution";
+  }
+  if (/\b(show\s+reproduction|reproduce)\b/.test(q)) {
+    return "show_reproduction";
+  }
+  if (/\b(explain\s+(this\s+)?(issue|bug)|explain\s+the\s+(first|second|third|1st|2nd|3rd)\s+one)\b/.test(q)) {
+    return "explain_bug";
+  }
+  return undefined;
+}
+
 export function classifyIntent(rawQuestion: string, hasHistory = false): ClassificationResult {
   const start = typeof performance !== "undefined" ? performance.now() : Date.now();
   const trimmed = rawQuestion.trim();
@@ -154,10 +213,12 @@ export function classifyIntent(rawQuestion: string, hasHistory = false): Classif
     hasFormattingConstraint: boolean,
     metricKey?: DirectMetricKey,
     decisionType?: DecisionType,
+    solverIntent?: IssueSolverIntent,
   ): ClassificationResult => ({
     intent,
     metricKey,
     decisionType,
+    solverIntent,
     hasFormattingConstraint,
     questionText,
     normalizedText: normalizeQuestionText(questionText),
@@ -187,8 +248,14 @@ export function classifyIntent(rawQuestion: string, hasHistory = false): Classif
     return finish("unsupported", effective, hasFormattingConstraint);
   }
 
-  if (FOLLOW_UP_RE.test(effectiveNorm) && hasHistory) {
+  const solverIntent = detectSolverIntent(effectiveNorm);
+
+  if (FOLLOW_UP_RE.test(effectiveNorm) && hasHistory && !solverIntent) {
     return finish("follow_up", effective, hasFormattingConstraint);
+  }
+
+  if (solverIntent) {
+    return finish("analytical_explanation", effective, hasFormattingConstraint, undefined, undefined, solverIntent);
   }
 
   if (isIssueDiscoveryQuestion(effectiveNorm)) {

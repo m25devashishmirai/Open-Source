@@ -1,7 +1,89 @@
 "use client";
 
+import { Check, ChevronDown, ChevronUp, Copy, Download } from "lucide-react";
 import Link from "next/link";
-import React from "react";
+import React, { useState } from "react";
+
+function CodeBlock({ language, code }: { language: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const lines = code.split("\n");
+  const isLong = lines.length > 18;
+  const isDiff = language === "diff" || language === "patch";
+  const visibleLines = isLong && !expanded ? lines.slice(0, 16) : lines;
+
+  return (
+    <div className="assistant-code-card">
+      <div className="assistant-code-head">
+        <span className="assistant-code-lang">{language || "code"}</span>
+        <div className="assistant-code-actions">
+          {isDiff && (
+            <button
+              type="button"
+              onClick={() => {
+                const blob = new Blob([code], { type: "text/plain;charset=utf-8" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "proposed-fix.patch";
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+              title="Download patch file"
+            >
+              <Download size={12} />
+              .patch
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard.writeText(code);
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1800);
+            }}
+            title={isDiff ? "Copy patch" : "Copy code"}
+          >
+            {copied ? <Check size={12} /> : <Copy size={12} />}
+            {copied ? "Copied" : isDiff ? "Copy patch" : "Copy"}
+          </button>
+        </div>
+      </div>
+      <pre className="assistant-md-pre">
+        <code>
+          {isDiff
+            ? visibleLines.map((line, i) => {
+                const cls =
+                  line.startsWith("+") && !line.startsWith("+++")
+                    ? "diff-add"
+                    : line.startsWith("-") && !line.startsWith("---")
+                      ? "diff-del"
+                      : line.startsWith("@@")
+                        ? "diff-hunk"
+                        : "";
+                return (
+                  <span key={i} className={`diff-line ${cls}`}>
+                    {line}
+                    {"\n"}
+                  </span>
+                );
+              })
+            : visibleLines.join("\n")}
+        </code>
+      </pre>
+      {isLong && (
+        <button
+          type="button"
+          className="assistant-code-expand"
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          {expanded ? "Collapse" : `Show all ${lines.length} lines`}
+        </button>
+      )}
+    </div>
+  );
+}
 
 function renderInline(text: string): React.ReactNode[] {
   const parts = text.split(
@@ -56,12 +138,10 @@ export function AssistantMarkdown({ content }: { content: string }) {
       {blocks.map((block, blockIdx) => {
         if (blockIdx % 2 === 1) {
           const lines = block.trim().split("\n");
-          const codeBody = lines.length > 1 && /^[a-z0-9_-]+$/i.test(lines[0]) ? lines.slice(1).join("\n") : block.trim();
-          return (
-            <pre key={blockIdx} className="assistant-md-pre">
-              <code>{codeBody}</code>
-            </pre>
-          );
+          const hasLang = lines.length > 1 && /^[a-z0-9_-]+$/i.test(lines[0].trim());
+          const lang = hasLang ? lines[0].trim().toLowerCase() : "text";
+          const codeBody = hasLang ? lines.slice(1).join("\n") : block.trim();
+          return <CodeBlock key={blockIdx} language={lang} code={codeBody} />;
         }
 
         const lines = block.split("\n").map((l) => l.trimEnd());

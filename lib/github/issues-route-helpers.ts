@@ -34,7 +34,10 @@ export function handleIssueRouteError(error: unknown, fallbackMessage: string): 
     );
   }
   if (error instanceof Error && error.name === "ZodError") {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return NextResponse.json(
+      { error: "Invalid request parameters. Check the repository name, issue number, and filters." },
+      { status: 400 },
+    );
   }
   return NextResponse.json({ error: fallbackMessage }, { status: 502 });
 }
