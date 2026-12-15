@@ -192,3 +192,5 @@ export interface RepositoryArchitecture {
   topDirectories: { name: string; count: number }[];
   mermaid: string;
 }
+
+export * from "./architecture";

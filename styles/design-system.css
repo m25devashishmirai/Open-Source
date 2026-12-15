@@ -4476,3 +4476,1089 @@
 .diff-hunk {
   color: var(--accent);
 }
+
+
+
+/* ========================================================================
+   Phase 2C.4 — Intelligent Architecture Explorer & Interactive Diagrams
+   ======================================================================== */
+
+.arch-explorer-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.arch-top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.arch-identity-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.arch-id-badge,
+.arch-mode-badge,
+.arch-retry-ai-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.arch-mode-badge.gemini {
+  border-color: rgba(146, 125, 255, 0.45);
+  background: rgba(146, 125, 255, 0.12);
+  color: var(--accent);
+}
+
+.arch-mode-badge.deterministic {
+  border-color: rgba(195, 247, 58, 0.35);
+  background: rgba(195, 247, 58, 0.08);
+}
+
+.arch-retry-ai-btn {
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.arch-retry-ai-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.arch-overview-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.arch-overview-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.arch-overview-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.arch-pattern-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(146, 125, 255, 0.14);
+  color: var(--accent);
+  border: 1px solid rgba(146, 125, 255, 0.3);
+}
+
+.arch-tech-pill {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--surface-raised);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.arch-overview-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.arch-overview-expanded {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.arch-overview-expanded p {
+  margin: 0;
+}
+
+.arch-entrypoints-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.arch-ep-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.arch-ep-chip {
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--accent);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.arch-ep-chip:hover {
+  border-color: var(--accent);
+}
+
+.arch-coverage-note {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.arch-overview-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.arch-issue-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(195, 247, 58, 0.45);
+  background: rgba(195, 247, 58, 0.08);
+  font-size: 13px;
+}
+
+.arch-issue-banner-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.arch-issue-banner-info span {
+  color: var(--muted);
+  margin-left: 6px;
+}
+
+.arch-issue-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.arch-banner-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* Interactive System Diagram Canvas */
+.arch-canvas-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+  min-height: 580px;
+}
+
+.arch-canvas-shell.fullscreen {
+  position: fixed;
+  inset: 14px;
+  z-index: 80;
+  min-height: 0;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+}
+
+.arch-canvas-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-raised);
+  z-index: 10;
+}
+
+.arch-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 210px;
+  max-width: 300px;
+}
+
+.arch-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.arch-search-wrap input {
+  width: 100%;
+  padding: 6px 10px 6px 30px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.arch-search-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.arch-search-dropdown button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.arch-search-dropdown button:hover {
+  background: var(--surface-raised);
+}
+
+.arch-search-item-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.arch-search-item-path {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.arch-search-empty {
+  padding: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.arch-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.arch-toolbar-group button,
+.arch-export-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.arch-toolbar-group button:hover,
+.arch-toolbar-group button.active,
+.arch-export-trigger:hover {
+  background: var(--surface-raised);
+  color: var(--accent);
+}
+
+.arch-zoom-readout {
+  min-width: 42px;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.arch-export-wrap {
+  position: relative;
+}
+
+.arch-export-trigger {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  padding: 6px 10px;
+  border-radius: 9px;
+}
+
+.arch-export-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  min-width: 176px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.arch-export-menu button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.arch-export-menu button:hover {
+  background: var(--surface-raised);
+  color: var(--accent);
+}
+
+.arch-canvas-workspace {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 520px;
+}
+
+.arch-rf-viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 560px;
+  background: var(--surface);
+}
+
+.arch-rf-viewport .react-flow {
+  background: var(--surface);
+  --xy-background-color: var(--surface);
+  --xy-background-color-default: var(--surface);
+}
+
+.arch-canvas-shell.fullscreen .arch-rf-viewport {
+  height: calc(100vh - 96px);
+}
+
+.arch-rf-handle {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Subsystem Group Containers */
+.arch-rf-group {
+  width: 100%;
+  height: 100%;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: rgba(146, 125, 255, 0.04);
+  padding: 10px 14px;
+  transition: border-color 0.15s ease;
+}
+
+.arch-rf-group.cat-api {
+  background: rgba(88, 166, 255, 0.05);
+  border-color: rgba(88, 166, 255, 0.28);
+}
+
+.arch-rf-group.cat-data {
+  background: rgba(56, 214, 160, 0.05);
+  border-color: rgba(56, 214, 160, 0.28);
+}
+
+.arch-rf-group.cat-infra {
+  background: rgba(243, 184, 105, 0.05);
+  border-color: rgba(243, 184, 105, 0.28);
+}
+
+.arch-rf-group.cat-ui {
+  background: rgba(244, 114, 182, 0.05);
+  border-color: rgba(244, 114, 182, 0.28);
+}
+
+.arch-rf-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.arch-rf-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-display), sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.arch-rf-group-count {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+/* Component Cards */
+.arch-rf-node {
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+  cursor: pointer;
+}
+
+.arch-rf-node:hover {
+  border-color: var(--accent);
+}
+
+.arch-rf-node.selected {
+  border-color: var(--lime, #c3f73a);
+  box-shadow: 0 0 0 2px rgba(195, 247, 58, 0.28);
+}
+
+.arch-rf-node.highlighted:not(.selected) {
+  border-color: var(--accent);
+}
+
+.arch-rf-node.dimmed {
+  opacity: 0.32;
+}
+
+.arch-rf-node.issue-exact {
+  border-color: var(--lime, #c3f73a);
+  box-shadow: 0 0 0 2px rgba(195, 247, 58, 0.35);
+}
+
+.arch-rf-node.issue-inferred {
+  border-style: dashed;
+  border-color: var(--accent);
+}
+
+.arch-rf-node-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.arch-rf-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(146, 125, 255, 0.14);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.arch-rf-icon.cat-api {
+  background: rgba(88, 166, 255, 0.15);
+  color: #60a5fa;
+}
+
+.arch-rf-icon.cat-data {
+  background: rgba(56, 214, 160, 0.15);
+  color: #34d399;
+}
+
+.arch-rf-icon.cat-infra {
+  background: rgba(243, 184, 105, 0.15);
+  color: #fbbf24;
+}
+
+.arch-rf-icon.cat-ui {
+  background: rgba(244, 114, 182, 0.15);
+  color: #f472b6;
+}
+
+.arch-rf-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.arch-rf-count {
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--surface-raised);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.arch-rf-file {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.arch-rf-minimap {
+  background: var(--surface-raised) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 10px !important;
+}
+
+.arch-canvas-legend {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.arch-canvas-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.arch-leg-line {
+  display: inline-block;
+  width: 18px;
+  height: 0;
+  border-top: 2px solid var(--accent);
+}
+
+.arch-leg-line.dashed {
+  border-top-style: dashed;
+}
+
+/* Component Detail Inspector */
+.arch-inspector {
+  width: 340px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface-raised);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  max-height: 560px;
+}
+
+.arch-canvas-shell.fullscreen .arch-inspector {
+  max-height: calc(100vh - 96px);
+}
+
+.arch-inspector-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.arch-inspector-title-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1;
+}
+
+.arch-inspector-head h3 {
+  margin: 6px 0 0;
+  font-size: 17px;
+  font-family: var(--font-display), sans-serif;
+  text-align: left;
+  width: 100%;
+}
+
+.arch-inspector-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.arch-cat-pill,
+.arch-evidence-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.arch-evidence-pill.ev-verified {
+  border-color: rgba(56, 214, 160, 0.4);
+  color: #38d6a0;
+}
+
+.arch-inspector-close {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.arch-inspector-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.arch-inspector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.arch-insp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.arch-insp-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.arch-inspector-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arch-inspector-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.arch-path-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.arch-path-pills button {
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.arch-path-pills button.active {
+  border-color: var(--lime, #c3f73a);
+  color: var(--lime, #c3f73a);
+}
+
+.arch-inspector-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.arch-inspector-files {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.arch-insp-file-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.arch-insp-file-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.arch-insp-file-btn span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arch-insp-ext {
+  color: var(--muted);
+  padding: 5px;
+}
+
+.arch-insp-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.arch-insp-tag {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.arch-insp-rels {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.arch-insp-rel-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.arch-insp-rel-label {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* File Explorer */
+.arch-fe-shell {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  min-height: 480px;
+  overflow: hidden;
+}
+
+.arch-fe-sidebar {
+  border-right: 1px solid var(--border);
+  background: var(--surface-raised);
+  display: flex;
+  flex-direction: column;
+  max-height: 560px;
+}
+
+.arch-fe-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.arch-fe-search input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+}
+
+.arch-fe-tree {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 0;
+}
+
+.arch-fe-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.arch-fe-row:hover,
+.arch-fe-row.active {
+  background: rgba(146, 125, 255, 0.14);
+  color: var(--accent);
+}
+
+.arch-fe-viewer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-height: 560px;
+}
+
+.arch-fe-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-raised);
+}
+
+.arch-fe-breadcrumbs {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.arch-fe-sep {
+  margin: 0 5px;
+  color: var(--muted);
+}
+
+.arch-fe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.arch-fe-actions button,
+.arch-fe-actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.arch-fe-code-wrap {
+  flex: 1;
+  overflow: auto;
+}
+
+.arch-fe-code {
+  margin: 0;
+  padding: 12px 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.arch-fe-line {
+  display: flex;
+  padding: 0 14px;
+}
+
+.arch-fe-ln {
+  width: 44px;
+  flex-shrink: 0;
+  color: var(--muted);
+  user-select: none;
+}
+
+.arch-fe-txt {
+  white-space: pre;
+}
+
+.arch-fe-state,
+.arch-fe-empty,
+.arch-fe-notice {
+  padding: 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.arch-loading-banner,
+.arch-error-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.arch-deps-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 900px) {
+  .arch-canvas-workspace {
+    flex-direction: column;
+  }
+
+  .arch-rf-viewport {
+    flex: none;
+    width: 100%;
+    height: 420px;
+  }
+
+  .arch-rf-minimap {
+    display: none;
+  }
+
+  .arch-inspector {
+    width: 100%;
+    border-left: none;
+    border-top: 1px solid var(--border);
+    max-height: 360px;
+  }
+
+  .arch-fe-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .arch-fe-sidebar {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    max-height: 240px;
+  }
+}

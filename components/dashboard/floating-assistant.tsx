@@ -31,6 +31,8 @@ export function FloatingAssistant({
     setFloatingAssistantOpen: setOpen,
     attachedIssue,
     clearAttachedIssue,
+    attachedArchitecture,
+    clearAttachedArchitecture,
     submitAssistantQuestion,
     stopAssistantGeneration,
     regenerateAssistantLast,
@@ -78,6 +80,8 @@ export function FloatingAssistant({
           health={health}
           loadingRepo={loadingRepo}
           messages={assistantMessages}
+          attachedArchitecture={attachedArchitecture}
+          onClearAttachedArchitecture={clearAttachedArchitecture}
           draft={assistantDraft}
           onChangeDraft={setAssistantDraft}
           busy={assistantBusy}

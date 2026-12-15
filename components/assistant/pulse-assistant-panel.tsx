@@ -59,6 +59,8 @@ interface PulseAssistantPanelProps {
   waveState: AssistantWaveState;
   attachedIssue?: IssueDetail | null;
   onClearAttachedIssue?: () => void;
+  attachedArchitecture?: { label: string; summary: string; files: string[] } | null;
+  onClearAttachedArchitecture?: () => void;
   onSubmit: (question?: string) => void;
   onStop: () => void;
   onRegenerate: () => void;
@@ -128,6 +130,8 @@ export function PulseAssistantPanel({
   waveState,
   attachedIssue,
   onClearAttachedIssue,
+  attachedArchitecture,
+  onClearAttachedArchitecture,
   onSubmit,
   onStop,
   onRegenerate,
@@ -396,6 +400,24 @@ export function PulseAssistantPanel({
           onSubmit();
         }}
       >
+        {attachedArchitecture && (
+          <div className="ai-attached-issue-chip" role="status">
+            <span className="ai-attached-issue-label" title={attachedArchitecture.summary}>
+              Architecture · {attachedArchitecture.label}
+            </span>
+            {onClearAttachedArchitecture && (
+              <button
+                type="button"
+                className="ai-attached-issue-clear"
+                onClick={onClearAttachedArchitecture}
+                aria-label={`Remove attached architecture ${attachedArchitecture.label}`}
+                title="Remove architecture context"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+        )}
         {attachedIssue && (
           <div className="ai-attached-issue-chip" role="status">
             <Link

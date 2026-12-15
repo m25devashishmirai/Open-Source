@@ -11,7 +11,7 @@ const ArchitecturePanel = dynamic(
     })),
   {
     ssr: false,
-    loading: () => <div className="pulse-skeleton-card" style={{ height: 340 }} />,
+    loading: () => <div className="pulse-skeleton-card" style={{ height: 480 }} />,
   },
 );
 
@@ -21,7 +21,7 @@ export default function DashboardArchitecturePage() {
   return (
     <DashboardShell
       title="Architecture explorer"
-      description="Inspect system layers, file-to-file imports, 3D spatial directories, and contributor readiness."
+      description="Understand how this repository is built and how its components work together."
       sectionLabel="Architecture"
     >
       {analysis && (
