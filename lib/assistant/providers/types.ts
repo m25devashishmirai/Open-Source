@@ -2,6 +2,7 @@ export type ExternalProviderId = "gemini";
 
 export type ExternalProviderErrorKind =
   | "missing_key"
+  | "invalid_key"
   | "rate_limited"
   | "timeout"
   | "unavailable"
@@ -27,9 +28,17 @@ export interface StreamCompletionParams {
   temperature?: number;
 }
 
+export interface StreamCompletionResult {
+  stream: ReadableStream<string>;
+  model: string;
+  retries: number;
+  failovers: number;
+}
+
 export interface ExternalAIProvider {
   readonly id: ExternalProviderId;
   readonly model: string;
+  readonly fallbackModel?: string;
   isConfigured(): boolean;
-  streamCompletion(params: StreamCompletionParams): Promise<ReadableStream<string>>;
+  streamCompletion(params: StreamCompletionParams): Promise<StreamCompletionResult>;
 }

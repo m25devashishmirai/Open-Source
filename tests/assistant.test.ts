@@ -1,19 +1,32 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const generateContentStreamMock = vi.hoisted(() => vi.fn());
-vi.mock("@google/genai", () => ({
-  GoogleGenAI: class {
-    models = {
-      generateContentStream: generateContentStreamMock,
-    };
-  },
-}));
+vi.mock("@google/genai", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@google/genai")>();
+  return {
+    ...actual,
+    GoogleGenAI: class {
+      models = {
+        generateContentStream: generateContentStreamMock,
+      };
+    },
+  };
+});
 
+import { ThinkingLevel } from "@google/genai";
 import { POST as assistantPost } from "@/app/api/assistant/route";
 import { runAssistantTurn } from "@/lib/assistant/assistant-engine";
 import { buildQuestionContext } from "@/lib/assistant/context-builder";
+import { condenseTurnText, normalizeConversationTurns } from "@/lib/assistant/conversation";
 import { classifyIntent } from "@/lib/assistant/intent-classifier";
 import { assistantModelManager, type LocalLanguageModel } from "@/lib/assistant/model-manager";
+import {
+  buildThinkingConfig,
+  DEFAULT_GEMINI_FALLBACK_MODEL,
+  DEFAULT_GEMINI_MODEL,
+  getGeminiCircuitState,
+  resetGeminiCircuitBreakers,
+} from "@/lib/assistant/providers/gemini";
 import { assistantResponseCache } from "@/lib/assistant/response-cache";
 import type { HealthScore, RepositoryAnalysis } from "@/types";
 
@@ -340,16 +353,22 @@ describe("Pulse AI session reuse, streaming, caching & cancellation", () => {
     expect(interrupted.text).toContain("Partial insight about React.");
     expect(interrupted.text).toContain("Stream interrupted");
 
-    // Auth scope isolation in response cache
-    setMockLanguageModel(undefined);
-    const anonFallback = await runAssistantTurn({
+    // Auth scope isolation in response cache (using model response, since fallbacks are not permanently cached)
+    setMockLanguageModel({
+      availability: async () => "available",
+      create: async () => ({
+        prompt: async () => "Focus on faster issue triage.",
+        destroy: () => undefined,
+      }),
+    });
+    const anonModel = await runAssistantTurn({
       question: "how can this repository improve?",
       analysis,
       health: sampleHealth,
       authScope: "public",
       signal: new AbortController().signal,
     });
-    expect(anonFallback.metrics.cacheHit).toBe(false);
+    expect(anonModel.metrics.cacheHit).toBe(false);
 
     const authMiss = await runAssistantTurn({
       question: "how can this repository improve?",
@@ -368,6 +387,7 @@ describe("Pulse AI session reuse, streaming, caching & cancellation", () => {
       signal: new AbortController().signal,
     });
     expect(authHit.metrics.cacheHit).toBe(true);
+    expect(authHit.metrics.originalSource).toBe("browser-model");
   });
 
   it("answers recommendation and decision questions with verdicts and honors missing/streamed external API", async () => {
@@ -498,7 +518,10 @@ describe("Pulse AI session reuse, streaming, caching & cancellation", () => {
     );
     expect(quotaRes.status).toBe(429);
 
-    // Gemini model unavailable (404)
+    // Gemini model unavailable (404) on both primary and fallback models
+    generateContentStreamMock.mockRejectedValueOnce(
+      Object.assign(new Error("Model not found"), { status: 404 }),
+    );
     generateContentStreamMock.mockRejectedValueOnce(
       Object.assign(new Error("Model not found"), { status: 404 }),
     );
@@ -513,9 +536,11 @@ describe("Pulse AI session reuse, streaming, caching & cancellation", () => {
         }),
       }),
     );
-    expect(unavailableRes.status).toBe(503);
+    expect(unavailableRes.status).toBe(404);
 
-    // Gemini network failure
+    // Gemini network failure (across primary, retry, and fallback)
+    generateContentStreamMock.mockRejectedValueOnce(new Error("fetch failed: ECONNRESET"));
+    generateContentStreamMock.mockRejectedValueOnce(new Error("fetch failed: ECONNRESET"));
     generateContentStreamMock.mockRejectedValueOnce(new Error("fetch failed: ECONNRESET"));
     const networkRes = await assistantPost(
       new Request("http://localhost/api/assistant", {
@@ -555,5 +580,376 @@ describe("Pulse AI session reuse, streaming, caching & cancellation", () => {
 
     delete process.env.GEMINI_API_KEY;
     vi.unstubAllGlobals();
+  });
+});
+
+describe("Phase 2B.2 Gemini reliability, follow-ups, formatting, and payload normalization", () => {
+  afterEach(() => {
+    delete process.env.GEMINI_API_KEY;
+    resetGeminiCircuitBreakers();
+    assistantResponseCache.clear();
+    assistantModelManager.releaseSession();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("uses ThinkingLevel.MINIMAL for Gemini 3.x and thinkingBudget 0 only for Gemini 2.x", () => {
+    expect(buildThinkingConfig("gemini-3.8-flash")).toEqual({
+      thinkingLevel: ThinkingLevel.MINIMAL,
+      includeThoughts: false,
+    });
+    expect(buildThinkingConfig("gemini-2.5-flash")).toEqual({
+      thinkingBudget: 0,
+      includeThoughts: false,
+    });
+    expect(buildThinkingConfig("custom-model")).toBeUndefined();
+  });
+
+  it("TEST A & B: resolves contextual follow-ups and preserves explicit formatting requests", async () => {
+    const analysis = makeSampleAnalysis("vercel/next.js");
+    const healthy: HealthScore = {
+      score: 92,
+      coverage: 100,
+      metrics: [
+        { key: "activity", label: "Commit activity", score: 100, weight: 0.2, explanation: "Active" },
+        { key: "responsiveness", label: "Issue responsiveness", score: 90, weight: 0.2, explanation: "Fast" },
+        { key: "issueResolution", label: "Issue resolution", score: 85, weight: 0.15, explanation: "Good" },
+        { key: "contributors", label: "Contributor activity", score: 100, weight: 0.15, explanation: "Broad" },
+        { key: "releases", label: "Release recency", score: 95, weight: 0.15, explanation: "Recent" },
+        { key: "engagement", label: "Community engagement", score: 95, weight: 0.15, explanation: "High" },
+      ],
+    };
+
+    // Follow-up "Why?" must be classified as follow_up when history exists (never health_score)
+    const whyClassified = classifyIntent("Why?", true);
+    expect(whyClassified.intent).toBe("follow_up");
+
+    // Follow-up fallback resolves against prior contribution recommendation rather than health breakdown
+    const whyResult = await runAssistantTurn({
+      question: "Why?",
+      analysis,
+      health: healthy,
+      recentTurns: [
+        { role: "user", text: "Is this project worth contributing to?" },
+        { role: "assistant", text: "Yes, I would recommend contributing to vercel/next.js." },
+      ],
+      disableExternalProvider: true,
+      signal: new AbortController().signal,
+    });
+    expect(whyResult.text).toContain("That recommendation for **vercel/next.js** is based on");
+    expect(whyResult.metrics.responseSource).toBe("fallback");
+
+    // Formatting constraint + risk question must NOT return a generic contribution recommendation
+    const formattedRisk = classifyIntent(
+      "In exactly two sentences, explain the biggest risk for a first-time contributor using the report.",
+      false,
+    );
+    expect(formattedRisk.intent).toBe("analytical_explanation");
+    expect(formattedRisk.hasFormattingConstraint).toBe(true);
+    expect(formattedRisk.decisionType).toBe("contribution_risks");
+
+    const riskTurn = await runAssistantTurn({
+      question:
+        "In exactly two sentences, explain the biggest risk for a first-time contributor using the report.",
+      analysis,
+      health: healthy,
+      disableExternalProvider: true,
+      signal: new AbortController().signal,
+    });
+    expect(riskTurn.verdict).toBeUndefined();
+    expect(riskTurn.text).not.toContain("Yes, I would recommend contributing");
+
+    for (const prompt of [
+      "Explain this project in one sentence.",
+      "Give me three weaknesses.",
+      "Explain the biggest risk in two sentences.",
+      "Summarize everything in 20 words.",
+    ]) {
+      const c = classifyIntent(prompt, false);
+      expect(c.intent).toBe("analytical_explanation");
+      expect(c.hasFormattingConstraint).toBe(true);
+    }
+  });
+
+  it("TEST C & D: differentiates five recommendation types and routes factual metrics locally", async () => {
+    const analysis = makeSampleAnalysis("facebook/react");
+    const healthy: HealthScore = {
+      score: 90,
+      coverage: 100,
+      metrics: [
+        { key: "activity", label: "Commit activity", score: 100, weight: 0.2, explanation: "Active" },
+        { key: "responsiveness", label: "Issue responsiveness", score: 80, weight: 0.2, explanation: "Good" },
+        { key: "issueResolution", label: "Issue resolution", score: 85, weight: 0.15, explanation: "Good" },
+        { key: "contributors", label: "Contributor activity", score: 95, weight: 0.15, explanation: "Broad" },
+        { key: "releases", label: "Release recency", score: 90, weight: 0.15, explanation: "Recent" },
+        { key: "engagement", label: "Community engagement", score: 95, weight: 0.15, explanation: "High" },
+      ],
+    };
+
+    const responses = await Promise.all(
+      [
+        "Should I contribute?",
+        "Should I learn this framework?",
+        "Should I use this in production?",
+        "Is this project dying?",
+        "Is it beginner-friendly?",
+      ].map((q) =>
+        runAssistantTurn({
+          question: q,
+          analysis,
+          health: healthy,
+          disableExternalProvider: true,
+          signal: new AbortController().signal,
+        }),
+      ),
+    );
+    const uniqueTexts = new Set(responses.map((r) => r.text));
+    expect(uniqueTexts.size).toBe(5);
+
+    for (const factual of [
+      "How many stars?",
+      "How many commits in the last 12 weeks?",
+      "What is the health score?",
+      "What is the bus factor?",
+      "What is the median PR merge time?",
+    ]) {
+      const r = await runAssistantTurn({
+        question: factual,
+        analysis,
+        health: healthy,
+        signal: new AbortController().signal,
+      });
+      expect(r.metrics.responseSource).toBe("report");
+    }
+  });
+
+  it("TEST E & F: normalizes 320/321/612/1000/3000-char histories, handles invalid keys, and recovers", async () => {
+    const sentence =
+      "Yes, I would recommend contributing to vercel/next.js because activity is high. ";
+    for (const len of [320, 321, 612, 1000, 3000]) {
+      const longMsg = sentence.repeat(Math.ceil(len / sentence.length)).slice(0, len);
+      const condensed = condenseTurnText(longMsg, 1200);
+      expect(condensed.length).toBeLessThanOrEqual(1200);
+
+      process.env.GEMINI_API_KEY = "AIza_test_dummy";
+      generateContentStreamMock.mockImplementationOnce(async () => ({
+        async *[Symbol.asyncIterator]() {
+          yield { text: "Followed up with full context." };
+        },
+      }));
+
+      const res = await assistantPost(
+        new Request("http://localhost/api/assistant", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-forwarded-for": `10.1.0.${len % 200}` },
+          body: JSON.stringify({
+            repository: "vercel/next.js",
+            question: "Why?",
+            reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+            recentTurns: [
+              { role: "user", text: "Is this project worth contributing to?" },
+              { role: "assistant", text: longMsg },
+            ],
+          }),
+        }),
+      );
+      expect(res.status).toBe(200);
+    }
+
+    // Multiple consecutive long responses stay bounded under total history budget
+    const multiTurns = normalizeConversationTurns(
+      Array.from({ length: 8 }, (_, idx) => ({
+        role: (idx % 2 === 0 ? "user" : "assistant") as "user" | "assistant",
+        text: `${sentence.repeat(12)} Turn ${idx}.`,
+      })),
+    );
+    expect(multiTurns.length).toBeLessThanOrEqual(6);
+    expect(multiTurns.reduce((sum, t) => sum + t.text.length, 0)).toBeLessThanOrEqual(3600);
+
+    // Invalid API key returns 401
+    generateContentStreamMock.mockRejectedValueOnce(
+      Object.assign(new Error("API_KEY_INVALID"), { status: 401 }),
+    );
+    const invalidKeyRes = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.1.0.210" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "What is the biggest risk?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(invalidKeyRes.status).toBe(401);
+
+    // Repository isolation across vercel/next.js -> facebook/react -> vercel/next.js
+    const nextRepo = makeSampleAnalysis("vercel/next.js");
+    const reactRepo = makeSampleAnalysis("facebook/react");
+    const h: HealthScore = {
+      score: 90,
+      coverage: 100,
+      metrics: [
+        { key: "activity", label: "Commit activity", score: 90, weight: 1, explanation: "Active" },
+      ],
+    };
+    const nextCtx = buildQuestionContext({
+      question: "What is the biggest risk?",
+      intent: "analytical_explanation",
+      analysis: nextRepo,
+      health: h,
+      recentTurns: [],
+    });
+    const reactCtx = buildQuestionContext({
+      question: "Why?",
+      intent: "follow_up",
+      analysis: reactRepo,
+      health: h,
+      recentTurns: [{ role: "user", text: "Is facebook/react worth contributing to?" }],
+    });
+    expect(reactCtx.contextJson).toContain("facebook/react");
+    expect(reactCtx.contextJson).not.toContain("vercel/next.js");
+    expect(nextCtx.contextJson).toContain("vercel/next.js");
+  });
+
+  it("retries primary once on 503, fails over to Flash-Lite, trips circuit breaker, and cancels cleanly", async () => {
+    process.env.GEMINI_API_KEY = "AIza_test_dummy";
+    resetGeminiCircuitBreakers();
+
+    // 1. Primary 503 once -> retry succeeds on primary
+    let callCount = 0;
+    generateContentStreamMock.mockImplementation(async (req: { model: string }) => {
+      callCount += 1;
+      if (callCount === 1) {
+        throw Object.assign(new Error("503 Service Unavailable"), { status: 503 });
+      }
+      return {
+        async *[Symbol.asyncIterator]() {
+          yield { text: `Recovered on ${req.model}` };
+        },
+      };
+    });
+
+    const retrySuccess = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.2.0.1" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "What is the biggest risk?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(retrySuccess.status).toBe(200);
+    expect(retrySuccess.headers.get("x-pulse-model")).toBe(DEFAULT_GEMINI_MODEL);
+    expect(retrySuccess.headers.get("x-pulse-retries")).toBe("1");
+    expect(retrySuccess.headers.get("x-pulse-failovers")).toBe("0");
+    expect(await retrySuccess.text()).toContain(`Recovered on ${DEFAULT_GEMINI_MODEL}`);
+
+    // 2. Primary 503 twice -> fails over to secondary Flash-Lite model
+    generateContentStreamMock.mockReset();
+    generateContentStreamMock.mockImplementation(async (req: { model: string }) => {
+      if (req.model === DEFAULT_GEMINI_MODEL) {
+        throw Object.assign(new Error("503 Service Unavailable"), { status: 503 });
+      }
+      return {
+        async *[Symbol.asyncIterator]() {
+          yield { text: `Served by ${req.model}` };
+        },
+      };
+    });
+
+    const failoverRes = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.2.0.2" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "What is the biggest risk?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(failoverRes.status).toBe(200);
+    expect(failoverRes.headers.get("x-pulse-model")).toBe(DEFAULT_GEMINI_FALLBACK_MODEL);
+    expect(failoverRes.headers.get("x-pulse-retries")).toBe("1");
+    expect(failoverRes.headers.get("x-pulse-failovers")).toBe("1");
+    expect(await failoverRes.text()).toContain(`Served by ${DEFAULT_GEMINI_FALLBACK_MODEL}`);
+
+    // 3. After 2 failures on primary, 1 more failure opens the primary circuit breaker
+    // Next request skips primary completely (0 retries) and uses Flash-Lite directly
+    const secondFailover = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.2.0.3" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "What is the biggest risk?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(secondFailover.status).toBe(200);
+    expect(getGeminiCircuitState(DEFAULT_GEMINI_MODEL)?.consecutiveFailures).toBeGreaterThanOrEqual(3);
+
+    generateContentStreamMock.mockClear();
+    const circuitOpenRes = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.2.0.4" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "What is the biggest risk?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(circuitOpenRes.status).toBe(200);
+    expect(circuitOpenRes.headers.get("x-pulse-model")).toBe(DEFAULT_GEMINI_FALLBACK_MODEL);
+    expect(circuitOpenRes.headers.get("x-pulse-retries")).toBe("0");
+    expect(circuitOpenRes.headers.get("x-pulse-failovers")).toBe("1");
+    expect(generateContentStreamMock).toHaveBeenCalledTimes(1);
+
+    // 4. Both models return 503 -> returns 503 cleanly
+    resetGeminiCircuitBreakers();
+    generateContentStreamMock.mockRejectedValue(
+      Object.assign(new Error("503 Service Unavailable"), { status: 503 }),
+    );
+    const bothDownRes = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.2.0.5" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "What is the biggest risk?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(bothDownRes.status).toBe(503);
+
+    // 5. Cancellation during retry backoff aborts immediately without calling secondary
+    resetGeminiCircuitBreakers();
+    generateContentStreamMock.mockReset();
+    const abortController = new AbortController();
+    generateContentStreamMock.mockImplementation(async () => {
+      setTimeout(() => abortController.abort(), 10);
+      throw Object.assign(new Error("503 Service Unavailable"), { status: 503 });
+    });
+    const abortedDuringRetry = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        signal: abortController.signal,
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.2.0.6" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "What is the biggest risk?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(abortedDuringRetry.status).toBe(503);
+    expect(generateContentStreamMock).toHaveBeenCalledTimes(1);
   });
 });
