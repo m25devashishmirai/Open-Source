@@ -1,9 +1,10 @@
-export type ExternalProviderId = "groq";
+export type ExternalProviderId = "gemini";
 
 export type ExternalProviderErrorKind =
   | "missing_key"
   | "rate_limited"
   | "timeout"
+  | "unavailable"
   | "upstream";
 
 export class ExternalProviderError extends Error {

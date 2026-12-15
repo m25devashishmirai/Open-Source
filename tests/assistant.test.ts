@@ -1,4 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+const generateContentStreamMock = vi.hoisted(() => vi.fn());
+vi.mock("@google/genai", () => ({
+  GoogleGenAI: class {
+    models = {
+      generateContentStream: generateContentStreamMock,
+    };
+  },
+}));
+
 import { POST as assistantPost } from "@/app/api/assistant/route";
 import { runAssistantTurn } from "@/lib/assistant/assistant-engine";
 import { buildQuestionContext } from "@/lib/assistant/context-builder";
@@ -417,8 +427,8 @@ describe("Pulse AI session reuse, streaming, caching & cancellation", () => {
     });
     expect(starter.text).toContain("Where to start");
 
-    // Server route /api/assistant returns 503 when GROQ_API_KEY is missing
-    delete process.env.GROQ_API_KEY;
+    // Server route /api/assistant returns 503 when GEMINI_API_KEY is missing
+    delete process.env.GEMINI_API_KEY;
     const missingKeyRes = await assistantPost(
       new Request("http://localhost/api/assistant", {
         method: "POST",
@@ -433,7 +443,7 @@ describe("Pulse AI session reuse, streaming, caching & cancellation", () => {
     expect(missingKeyRes.status).toBe(503);
 
     // Anti-proxy check rejects payloads without valid repository report context
-    process.env.GROQ_API_KEY = "gsk_test_dummy";
+    process.env.GEMINI_API_KEY = "AIza_test_dummy";
     const proxyReject = await assistantPost(
       new Request("http://localhost/api/assistant", {
         method: "POST",
@@ -447,29 +457,15 @@ describe("Pulse AI session reuse, streaming, caching & cancellation", () => {
     );
     expect(proxyReject.status).toBe(400);
 
-    // Mocked Groq SSE stream through /api/assistant
-    const encoder = new TextEncoder();
-    const ssePayload = [
-      'data: {"choices":[{"delta":{"content":"**Yes, I would recommend contributing to vercel/next.js.**\\n\\n"}}]}\n\n',
-      'data: {"choices":[{"delta":{"content":"**Final verdict — Yes, worth contributing to.**"}}]}\n\n',
-      "data: [DONE]\n\n",
-    ].join("");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        new Response(
-          new ReadableStream({
-            start(controller) {
-              controller.enqueue(encoder.encode(ssePayload));
-              controller.close();
-            },
-          }),
-          { status: 200, headers: { "Content-Type": "text/event-stream" } },
-        ),
-      ),
-    );
+    // Mocked Gemini @google/genai stream through /api/assistant
+    generateContentStreamMock.mockImplementationOnce(async () => ({
+      async *[Symbol.asyncIterator]() {
+        yield { text: "**Yes, I would recommend contributing to vercel/next.js.**\n\n" };
+        yield { text: "**Final verdict — Yes, worth contributing to.**" };
+      },
+    }));
 
-    const groqStreamRes = await assistantPost(
+    const geminiStreamRes = await assistantPost(
       new Request("http://localhost/api/assistant", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-forwarded-for": "10.0.0.3" },
@@ -480,11 +476,84 @@ describe("Pulse AI session reuse, streaming, caching & cancellation", () => {
         }),
       }),
     );
-    expect(groqStreamRes.status).toBe(200);
-    const bodyText = await groqStreamRes.text();
+    expect(geminiStreamRes.status).toBe(200);
+    const bodyText = await geminiStreamRes.text();
     expect(bodyText).toContain("Yes, I would recommend contributing to vercel/next.js.");
     expect(bodyText).toContain('"done":true');
-    delete process.env.GROQ_API_KEY;
+
+    // Gemini quota exhaustion (429 / RESOURCE_EXHAUSTED)
+    generateContentStreamMock.mockRejectedValueOnce(
+      Object.assign(new Error("RESOURCE_EXHAUSTED: quota exceeded"), { status: 429 }),
+    );
+    const quotaRes = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.0.0.4" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "Is this project worth contributing to?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(quotaRes.status).toBe(429);
+
+    // Gemini model unavailable (404)
+    generateContentStreamMock.mockRejectedValueOnce(
+      Object.assign(new Error("Model not found"), { status: 404 }),
+    );
+    const unavailableRes = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.0.0.5" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "Is this project worth contributing to?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(unavailableRes.status).toBe(503);
+
+    // Gemini network failure
+    generateContentStreamMock.mockRejectedValueOnce(new Error("fetch failed: ECONNRESET"));
+    const networkRes = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.0.0.6" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "Is this project worth contributing to?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(networkRes.status).toBe(502);
+
+    // Interrupted Gemini stream emits safe SSE error after partial delta
+    generateContentStreamMock.mockImplementationOnce(async () => ({
+      async *[Symbol.asyncIterator]() {
+        yield { text: "**Yes, I would recommend contributing to vercel/next.js.**" };
+        throw new Error("Socket closed unexpectedly");
+      },
+    }));
+    const interruptedRes = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.0.0.7" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "Is this project worth contributing to?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(interruptedRes.status).toBe(200);
+    const interruptedBody = await interruptedRes.text();
+    expect(interruptedBody).toContain("Yes, I would recommend contributing to vercel/next.js.");
+    expect(interruptedBody).toContain("Stream interrupted");
+
+    delete process.env.GEMINI_API_KEY;
     vi.unstubAllGlobals();
   });
 });
