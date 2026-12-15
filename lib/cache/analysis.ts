@@ -1,9 +1,7 @@
 import { getOrSet } from "@/lib/cache/memory";
-import { connectDatabase } from "@/lib/database/connection";
-import { analyzeRepository } from "@/lib/github/analyze";
-import { githubRequest } from "@/lib/github/client";
-import { AnalyticsCacheModel, RepositoryModel, RepositorySnapshotModel, SearchHistoryModel } from "@/models";
-import type { RepositoryAnalysis } from "@/types";
+import { analyzeRepository, assertPublicRepository } from "@/lib/github/analyze";
+import { githubRequest, hasRequestGitHubToken } from "@/lib/github/client";
+import type { RepositoryAnalysis, RepositoryMetadata } from "@/types";
 
 function configuredTtl(value: string | undefined, fallback: number): number {
   const parsed = Number(value);
@@ -12,68 +10,70 @@ function configuredTtl(value: string | undefined, fallback: number): number {
 
 const analysisTtl = configuredTtl(process.env.ANALYTICS_CACHE_TTL, 1800);
 const metadataTtl = configuredTtl(process.env.REPOSITORY_CACHE_TTL, 3600);
+const partialTtl = 90;
+const pendingStatsTtl = 45;
 
+function resolveAnalysisTtl(analysis: Omit<RepositoryAnalysis, "cache">): number {
+  if (analysis.activity.coverage === "pending") return pendingStatsTtl;
+  const hasFailureOrRateLimit = [
+    analysis.activity.coverage,
+    analysis.issues.coverage,
+    analysis.pulls.coverage,
+    analysis.contributors.coverage,
+    analysis.releases.coverage,
+  ].some((cov) => cov === "unavailable" || cov === "rate_limited" || cov === "failed");
+  if (hasFailureOrRateLimit) return partialTtl;
+  return analysisTtl;
+}
+
+/**
+ * Retrieves a public repository analysis using bounded, instance-local in-memory caching.
+ * Authenticated requests verify public repository visibility before sharing or caching results.
+ */
 export async function getAnalysis(repository: string): Promise<RepositoryAnalysis> {
-  const analysisKey = `analysis:v2:${repository}`;
-  const cached = await getOrSet(analysisKey, analysisTtl, async () => {
-    let databaseEnabled = false;
-    let source: "fresh" | "mongo" = "fresh";
-    try {
-      databaseEnabled = Boolean(await connectDatabase());
-      if (databaseEnabled) {
-        const stored = await AnalyticsCacheModel.findOne({
-          key: analysisKey,
-          expiresAt: { $gt: new Date() },
-        }).lean().exec() as { value?: unknown } | null;
-        if (stored?.value) {
-          source = "mongo";
-          return { analysis: stored.value as Omit<RepositoryAnalysis, "cache">, source };
-        }
-      }
-    } catch (error) {
-      console.error("MongoDB cache read failed; using GitHub API.", error instanceof Error ? error.name : "unknown");
-    }
+  const normalized = repository.toLowerCase();
+  const hasToken = hasRequestGitHubToken();
 
-    const metadataResult = await getOrSet(
-      `metadata:${repository}`,
-      metadataTtl,
-      () => githubRequest<RepositoryAnalysis["repository"]>(`/repos/${repository}`),
-    );
-    const analysis = await analyzeRepository(repository, metadataResult.value);
-    if (databaseEnabled) {
-      try {
-        await Promise.all([
-          RepositoryModel.findOneAndUpdate(
-            { githubId: analysis.repository.id },
-            { githubId: analysis.repository.id, fullName: analysis.repository.full_name, metadata: analysis.repository, updatedFromGithubAt: new Date() },
-            { upsert: true, new: true, setDefaultsOnInsert: true },
-          ),
-          AnalyticsCacheModel.findOneAndUpdate(
-            { key: analysisKey },
-            { key: analysisKey, value: analysis, expiresAt: new Date(Date.now() + analysisTtl * 1000) },
-            { upsert: true },
-          ),
-          RepositorySnapshotModel.create({
-            repositoryId: analysis.repository.id,
-            capturedAt: new Date(),
-            analysis,
-            configurationVersion: "2",
-          }),
-          SearchHistoryModel.create({ repository }),
-        ]);
-      } catch (error) {
-        console.error("MongoDB cache write failed; analysis remains available.", error instanceof Error ? error.name : "unknown");
-      }
-    }
-    return { analysis, source };
-  });
+  // When a user supplies a session token, verify public visibility with their token first
+  // so private repository metadata is never read from or written to the shared public cache.
+  let verifiedMetadata: RepositoryMetadata | undefined;
+  if (hasToken) {
+    verifiedMetadata = await githubRequest<RepositoryMetadata>(`/repos/${repository}`);
+    assertPublicRepository(verifiedMetadata);
+  }
+
+  const analysisKey = `analysis:v3:${normalized}`;
+  const cached = await getOrSet<Omit<RepositoryAnalysis, "cache">>(
+    analysisKey,
+    resolveAnalysisTtl,
+    async () => {
+      const metadata =
+        verifiedMetadata ??
+        (
+          await getOrSet<RepositoryMetadata>(`metadata:v2:${normalized}`, metadataTtl, async () => {
+            const fetched = await githubRequest<RepositoryMetadata>(`/repos/${repository}`);
+            assertPublicRepository(fetched);
+            return fetched;
+          })
+        ).value;
+
+      assertPublicRepository(metadata);
+      return analyzeRepository(metadata.full_name || repository, metadata);
+    },
+  );
+
   return {
-    ...cached.value.analysis,
+    ...cached.value,
     cache: {
-      source: cached.hit ? "memory" : cached.value.source,
+      source: cached.hit ? "memory" : "fresh",
       expiresAt: new Date(cached.expiresAt).toISOString(),
     },
   };
 }
 
-export const cacheTtl = { analysis: analysisTtl, metadata: metadataTtl };
+export const cacheTtl = {
+  analysis: analysisTtl,
+  metadata: metadataTtl,
+  partial: partialTtl,
+  pending: pendingStatsTtl,
+};

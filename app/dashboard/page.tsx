@@ -6,9 +6,7 @@ import { useEffect } from "react";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { DiagnosticsPanel } from "@/components/dashboard/diagnostics-panel";
 import { HealthOverview, KpiGrid } from "@/components/dashboard/health-overview";
-import { HistoricalResponsivenessPanel } from "@/components/dashboard/history-and-releases-panels";
 import { usePulse } from "@/components/shared/pulse-provider";
-import { ENABLE_HISTORY } from "@/lib/config/features";
 
 export default function DashboardOverviewPage() {
   const router = useRouter();
@@ -17,8 +15,6 @@ export default function DashboardOverviewPage() {
     health,
     comparison,
     addComparison,
-    historyItems,
-    historyPersistent,
     navigateSection,
   } = usePulse();
 
@@ -48,12 +44,6 @@ export default function DashboardOverviewPage() {
           />
           <KpiGrid analysis={analysis} />
           <DiagnosticsPanel analysis={analysis} health={health} />
-          {ENABLE_HISTORY && (
-            <HistoricalResponsivenessPanel
-              historyItems={historyItems}
-              historyPersistent={historyPersistent}
-            />
-          )}
           <section className="panel compare-shortcut-card" aria-label="Repository comparison shortcut">
             <div className="compare-shortcut-copy">
               <div className="compare-shortcut-icon">

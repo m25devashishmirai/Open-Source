@@ -4,6 +4,8 @@ export interface RepositoryMetadata {
   full_name: string;
   html_url: string;
   description: string | null;
+  private?: boolean;
+  visibility?: string;
   stargazers_count: number;
   forks_count: number;
   watchers_count: number;
@@ -68,7 +70,7 @@ export interface RepositoryAnalysis {
     weekly: WeeklyActivity[];
     participation: { owner: number[]; all: number[] } | null;
     contributorActivity: ContributorActivity[];
-    coverage: "complete" | "partial" | "unavailable";
+    coverage: "complete" | "partial" | "pending" | "empty" | "rate_limited" | "failed" | "unavailable";
   };
   issues: {
     sampled: number;
@@ -89,7 +91,7 @@ export interface RepositoryAnalysis {
     responseSamplingMethod: "issue-specific-v1";
     starterIssues?: StarterIssue[];
     trend: MonthlyTrend[];
-    coverage: "sampled" | "unavailable";
+    coverage: "sampled" | "empty" | "pending" | "rate_limited" | "failed" | "unavailable";
   };
   pulls: {
     sampled: number;
@@ -99,24 +101,24 @@ export interface RepositoryAnalysis {
     medianMergeHours?: number | null;
     mergeRatePct?: number | null;
     trend: MonthlyTrend[];
-    coverage: "sampled" | "unavailable";
+    coverage: "sampled" | "empty" | "pending" | "rate_limited" | "failed" | "unavailable";
   };
   contributors: {
     totalSampled: number;
     top: Contributor[];
     busFactor50?: number | null;
     topSharePct?: number | null;
-    coverage: "top-100" | "unavailable";
+    coverage: "top-100" | "empty" | "pending" | "rate_limited" | "failed" | "unavailable";
   };
   releases: {
     items: Release[];
     totalSampled: number;
     latest: Release | null;
     monthly: { month: string; count: number }[];
-    coverage: "sampled" | "unavailable";
+    coverage: "sampled" | "empty" | "pending" | "rate_limited" | "failed" | "unavailable";
   };
   analyzedAt: string;
-  cache: { source: "fresh" | "memory" | "mongo"; expiresAt: string };
+  cache: { source: "fresh" | "memory"; expiresAt: string };
 }
 
 export interface MetricScore {
@@ -131,13 +133,6 @@ export interface HealthScore {
   score: number | null;
   coverage: number;
   metrics: MetricScore[];
-}
-
-export interface HistoricalResponsivenessPoint {
-  capturedAt: string;
-  medianFirstResponseHours: number | null;
-  observedReplies: number | null;
-  methodology: "issue-specific-v1" | "legacy-repository-comments" | "unknown";
 }
 
 export type ArchitectureLayerId = "ui" | "api" | "core" | "data" | "tests" | "infra";

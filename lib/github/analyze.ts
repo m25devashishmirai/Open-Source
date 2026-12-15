@@ -1,5 +1,10 @@
 import { average, busFactor, hoursBetween, median } from "@/lib/analytics/metrics";
-import { githubPaginate, githubRequest } from "@/lib/github/client";
+import {
+  GitHubApiError,
+  githubPaginateOutcome,
+  githubRequest,
+  githubRequestOutcome,
+} from "@/lib/github/client";
 import type {
   Contributor,
   ContributorActivity,
@@ -33,11 +38,57 @@ type GitHubCommit = {
   commit: { author: { date: string } | null };
 };
 
-async function optional<T>(loader: () => Promise<T>): Promise<T | null> {
+type DatasetResult<T> =
+  | { status: "ok"; data: T }
+  | { status: "empty"; data: T }
+  | { status: "pending"; data: null }
+  | { status: "rate_limited"; data: null }
+  | { status: "failed"; data: null };
+
+async function optionalPaginated<T>(
+  loader: () => ReturnType<typeof githubPaginateOutcome<T>>,
+): Promise<DatasetResult<T[]>> {
   try {
-    return await loader();
-  } catch {
-    return null;
+    const outcome = await loader();
+    if (outcome.kind === "pending") return { status: "pending", data: null };
+    if (outcome.kind === "empty") return { status: "empty", data: [] };
+    return { status: "ok", data: outcome.data };
+  } catch (error) {
+    if (
+      error instanceof GitHubApiError &&
+      (error.kind === "rate_limit" || error.kind === "secondary_rate_limit")
+    ) {
+      return { status: "rate_limited", data: null };
+    }
+    if (error instanceof GitHubApiError && error.status === 409) {
+      return { status: "empty", data: [] };
+    }
+    return { status: "failed", data: null };
+  }
+}
+
+async function optionalSingle<T>(
+  loader: () => ReturnType<typeof githubRequestOutcome<T>>,
+): Promise<DatasetResult<T>> {
+  try {
+    const outcome = await loader();
+    if (outcome.kind === "pending") return { status: "pending", data: null };
+    if (outcome.kind === "empty") return { status: "failed", data: null };
+    return { status: "ok", data: outcome.data };
+  } catch (error) {
+    if (
+      error instanceof GitHubApiError &&
+      (error.kind === "rate_limit" || error.kind === "secondary_rate_limit")
+    ) {
+      return { status: "rate_limited", data: null };
+    }
+    return { status: "failed", data: null };
+  }
+}
+
+export function assertPublicRepository(metadata: RepositoryMetadata): void {
+  if (metadata.private === true || metadata.visibility === "private") {
+    throw new GitHubApiError("Only public repositories are supported.", 403, null, "forbidden");
   }
 }
 
@@ -145,21 +196,48 @@ export async function analyzeRepository(
   repository: string,
   cachedMetadata?: RepositoryMetadata,
 ): Promise<Omit<RepositoryAnalysis, "cache">> {
-  const [metadata, weekly, participation, contributors, releases, issueRows, pulls, commits] =
+  const metadata = cachedMetadata ?? (await githubRequest<RepositoryMetadata>(`/repos/${repository}`));
+  if (!metadata) throw new Error("Repository metadata was unavailable.");
+  assertPublicRepository(metadata);
+
+  const [weeklyRes, participationRes, contributorsRes, releasesRes, issueRes, pullsRes, commitsRes] =
     await Promise.all([
-      cachedMetadata
-        ? Promise.resolve(cachedMetadata)
-        : githubRequest<RepositoryMetadata>(`/repos/${repository}`),
-      optional(() => githubPaginate<WeeklyActivity>(safePath(repository, "/stats/commit_activity"))),
-      optional(() => githubRequest<{ owner: number[]; all: number[] }>(safePath(repository, "/stats/participation"))),
-      optional(() => githubPaginate<GitHubContributor>(safePath(repository, "/contributors"), 1)),
-      optional(() => githubPaginate<Release>(safePath(repository, "/releases"), 1)),
-      optional(() => githubPaginate<GitHubIssue>(safePath(repository, "/issues?state=all&sort=updated&direction=desc"), 1)),
-      optional(() => githubPaginate<GitHubPull>(safePath(repository, "/pulls?state=all&sort=updated&direction=desc"), 1)),
-      optional(() => githubPaginate<GitHubCommit>(safePath(repository, "/commits"), 1)),
+      optionalPaginated<WeeklyActivity>(() =>
+        githubPaginateOutcome<WeeklyActivity>(safePath(repository, "/stats/commit_activity")),
+      ),
+      optionalSingle<{ owner: number[]; all: number[] }>(() =>
+        githubRequestOutcome<{ owner: number[]; all: number[] }>(safePath(repository, "/stats/participation")),
+      ),
+      optionalPaginated<GitHubContributor>(() =>
+        githubPaginateOutcome<GitHubContributor>(safePath(repository, "/contributors"), 1),
+      ),
+      optionalPaginated<Release>(() =>
+        githubPaginateOutcome<Release>(safePath(repository, "/releases"), 1),
+      ),
+      optionalPaginated<GitHubIssue>(() =>
+        githubPaginateOutcome<GitHubIssue>(
+          safePath(repository, "/issues?state=all&sort=updated&direction=desc"),
+          1,
+        ),
+      ),
+      optionalPaginated<GitHubPull>(() =>
+        githubPaginateOutcome<GitHubPull>(
+          safePath(repository, "/pulls?state=all&sort=updated&direction=desc"),
+          1,
+        ),
+      ),
+      optionalPaginated<GitHubCommit>(() =>
+        githubPaginateOutcome<GitHubCommit>(safePath(repository, "/commits"), 1),
+      ),
     ]);
 
-  if (!metadata) throw new Error("Repository metadata was unavailable.");
+  const weekly = weeklyRes.data;
+  const participation = participationRes.data;
+  const contributors = contributorsRes.data;
+  const releases = releasesRes.data;
+  const issueRows = issueRes.data;
+  const pulls = pullsRes.data;
+  const commits = commitsRes.data;
   const issues = (issueRows ?? []).filter((issue) => !issue.pull_request);
   const responseOutcomes = issueRows
     ? await sampleIssueResponses(metadata.full_name, issues)
@@ -233,13 +311,62 @@ export async function analyzeRepository(
     const month = monthFor(release.published_at);
     if (month && releaseCounts.has(month)) releaseCounts.set(month, releaseCounts.get(month)! + 1);
   }
+  const activityCoverage =
+    weeklyRes.status === "pending"
+      ? "pending"
+      : weeklyRes.status === "rate_limited"
+        ? "rate_limited"
+        : weeklyRes.status === "failed"
+          ? "unavailable"
+          : weeklyRes.status === "empty" || weeks.length === 0
+            ? "empty"
+            : weeks.length >= 52
+              ? "complete"
+              : "partial";
+
+  const issuesCoverage =
+    issueRes.status === "rate_limited"
+      ? "rate_limited"
+      : issueRes.status === "failed"
+        ? "unavailable"
+        : issueRes.status === "empty"
+          ? "empty"
+          : "sampled";
+
+  const pullsCoverage =
+    pullsRes.status === "rate_limited"
+      ? "rate_limited"
+      : pullsRes.status === "failed"
+        ? "unavailable"
+        : pullsRes.status === "empty"
+          ? "empty"
+          : "sampled";
+
+  const contributorsCoverage =
+    contributorsRes.status === "rate_limited"
+      ? "rate_limited"
+      : contributorsRes.status === "failed"
+        ? "unavailable"
+        : contributorsRes.status === "empty"
+          ? "empty"
+          : "top-100";
+
+  const releasesCoverage =
+    releasesRes.status === "rate_limited"
+      ? "rate_limited"
+      : releasesRes.status === "failed"
+        ? "unavailable"
+        : releasesRes.status === "empty"
+          ? "empty"
+          : "sampled";
+
   return {
     repository: metadata,
     activity: {
       weekly: weeks,
       participation: participation ?? null,
       contributorActivity,
-      coverage: weeks.length ? (weeks.length >= 52 ? "complete" : "partial") : "unavailable",
+      coverage: activityCoverage,
     },
     issues: {
       sampled: issues.length,
@@ -260,7 +387,7 @@ export async function analyzeRepository(
       medianClosingDays: median(closingTimes),
       responses: firstResponses.length,
       trend: issueRows ? trendFor(issues, (issue) => issue.created_at, (issue) => issue.closed_at) : [],
-      coverage: issueRows ? "sampled" : "unavailable",
+      coverage: issuesCoverage,
     },
     pulls: {
       sampled: pullList.length,
@@ -270,21 +397,21 @@ export async function analyzeRepository(
       medianMergeHours: median(pullMergeTimes),
       mergeRatePct: closedPullsCount > 0 ? Math.round((mergedPullsCount / closedPullsCount) * 100) : null,
       trend: pulls ? trendFor(pullList, (pull) => pull.created_at, (pull) => pull.merged_at) : [],
-      coverage: pulls ? "sampled" : "unavailable",
+      coverage: pullsCoverage,
     },
     contributors: {
       totalSampled: contributorList.length,
       top: contributorList.slice(0, 10),
       busFactor50: contributorConcentration.count,
       topSharePct: contributorConcentration.topSharePct,
-      coverage: contributors ? "top-100" : "unavailable",
+      coverage: contributorsCoverage,
     },
     releases: {
       items: allReleases,
       totalSampled: allReleases.length,
       latest: stable[0] ?? null,
       monthly: releases ? [...releaseCounts].map(([month, count]) => ({ month, count })) : [],
-      coverage: releases ? "sampled" : "unavailable",
+      coverage: releasesCoverage,
     },
     analyzedAt: new Date().toISOString(),
   };
