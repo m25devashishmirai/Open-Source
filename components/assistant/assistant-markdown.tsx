@@ -1,20 +1,38 @@
 "use client";
 
+import Link from "next/link";
 import React from "react";
 
 function renderInline(text: string): React.ReactNode[] {
-  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^)]+\)|https?:\/\/[^\s)]+)/g);
+  const parts = text.split(
+    /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\((?:https?:\/\/|\/dashboard\/issues)[^)]+\)|https?:\/\/[^\s)]+)/g,
+  );
   return parts.map((part, idx) => {
     if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
       return <code key={idx}>{part.slice(1, -1)}</code>;
     }
     if (part.startsWith("**") && part.endsWith("**") && part.length >= 4) {
-      return <strong key={idx}>{part.slice(2, -2)}</strong>;
+      return <strong key={idx}>{renderInline(part.slice(2, -2))}</strong>;
     }
-    const mdLinkMatch = /^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/.exec(part);
+    const mdLinkMatch = /^\[([^\]]+)\]\(((?:https?:\/\/|\/dashboard\/issues)[^)]+)\)$/.exec(part);
     if (mdLinkMatch) {
+      const href = mdLinkMatch[2];
+      if (href.startsWith("/dashboard/issues")) {
+        return (
+          <Link
+            key={idx}
+            href={href}
+            className="assistant-issue-link"
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent("pulse-issue-link-click"));
+            }}
+          >
+            {mdLinkMatch[1]}
+          </Link>
+        );
+      }
       return (
-        <a key={idx} href={mdLinkMatch[2]} target="_blank" rel="noreferrer">
+        <a key={idx} href={href} target="_blank" rel="noreferrer">
           {mdLinkMatch[1]}
         </a>
       );

@@ -39,6 +39,10 @@ export function hasRequestGitHubToken(): boolean {
   return Boolean(requestTokenStore.getStore());
 }
 
+export function hasAnyGitHubToken(): boolean {
+  return Boolean(requestTokenStore.getStore() ?? process.env.GITHUB_TOKEN?.trim());
+}
+
 /**
  * Returns an isolated cache scope identifier without exposing the raw token.
  * Anonymous / server-token requests share "public"; user-token requests get a
@@ -357,4 +361,68 @@ export async function githubPaginate<T>(
     throw new GitHubApiError("GitHub is still preparing statistics for this endpoint.", 202, null, "upstream");
   }
   return outcome.data;
+}
+
+export async function githubGraphQL<T>(
+  query: string,
+  variables: Record<string, unknown>,
+): Promise<T> {
+  const token = requestTokenStore.getStore() ?? process.env.GITHUB_TOKEN?.trim();
+  if (!token) {
+    throw new GitHubApiError("GitHub GraphQL requires authentication.", 401, null, "auth");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}/graphql`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(REQUEST_DEADLINE_MS),
+      cache: "no-store",
+    });
+  } catch (err) {
+    const isTimeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    throw new GitHubApiError(
+      isTimeout ? "GitHub GraphQL request timed out." : "Network error while contacting GitHub GraphQL.",
+      isTimeout ? 504 : 503,
+      null,
+      isTimeout ? "timeout" : "network",
+    );
+  }
+
+  recordRateLimit(parseRateLimitHeaders(response.headers));
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new GitHubApiError("GitHub rejected this token (401).", 401, null, "auth");
+    }
+    if (response.status === 403 || response.status === 429) {
+      throw new GitHubApiError("GitHub GraphQL rate limit reached.", response.status, null, "rate_limit");
+    }
+    throw new GitHubApiError("GitHub GraphQL request failed.", response.status, null, "upstream");
+  }
+
+  const json = (await response.json()) as {
+    data?: T;
+    errors?: { message: string; type?: string }[];
+  };
+  if (json.errors?.length) {
+    const first = json.errors[0];
+    const isCursorOrNotFound = /cursor|not_found/i.test(`${first.type ?? ""} ${first.message}`);
+    throw new GitHubApiError(
+      first.message || "GitHub GraphQL query error.",
+      isCursorOrNotFound ? 400 : 502,
+      null,
+      isCursorOrNotFound ? "invalid" : "upstream",
+    );
+  }
+  if (!json.data) {
+    throw new GitHubApiError("GitHub GraphQL returned empty data.", 502, null, "invalid");
+  }
+  return json.data;
 }

@@ -23,6 +23,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AssistantMarkdown } from "@/components/assistant/assistant-markdown";
 import { AssistantWave, type AssistantWaveState } from "@/components/assistant/assistant-wave";
@@ -387,9 +388,16 @@ export function PulseAssistantPanel({
       >
         {attachedIssue && (
           <div className="ai-attached-issue-chip" role="status">
-            <span className="ai-attached-issue-label" title={attachedIssue.title}>
+            <Link
+              href={`/dashboard/issues?repo=${encodeURIComponent(analysis?.repository.full_name ?? "")}&issue=${attachedIssue.number}`}
+              className="ai-attached-issue-label"
+              title={`Open #${attachedIssue.number}: ${attachedIssue.title}`}
+              onClick={() => {
+                if (mode === "floating") onClose?.();
+              }}
+            >
               #{attachedIssue.number} · Issue attached
-            </span>
+            </Link>
             {onClearAttachedIssue && (
               <button
                 type="button"

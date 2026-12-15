@@ -18,6 +18,7 @@ const QuerySchema = z.object({
   sort: z.enum(["created", "updated", "comments"]).optional().default("created"),
   direction: z.enum(["desc", "asc"]).optional().default("desc"),
   page: z.coerce.number().int().min(1).max(100).optional().default(1),
+  cursor: z.string().max(240).optional(),
   perPage: z
     .coerce
     .number()
@@ -53,6 +54,7 @@ export async function GET(request: Request) {
           sort: parsed.sort,
           direction: parsed.direction,
           page: parsed.page,
+          cursor: parsed.cursor,
           perPage: parsed.perPage,
           q: parsed.q,
           labels,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { IssueHealthPanel } from "@/components/dashboard/issue-and-contributor-panels";
 import { IssuesExplorer } from "@/components/dashboard/issues-explorer";
@@ -63,7 +63,9 @@ export default function DashboardIssuesPage() {
 
       {activeTab === "issues" ? (
         activeRepo ? (
-          <IssuesExplorer repository={activeRepo} />
+          <Suspense fallback={<div className="panel issue-empty-card"><p>Loading repository issues…</p></div>}>
+            <IssuesExplorer repository={activeRepo} />
+          </Suspense>
         ) : (
           <div className="panel issue-empty-card">
             <p>Select or analyze a GitHub repository to explore its issues.</p>

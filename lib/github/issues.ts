@@ -3,8 +3,10 @@ import { assertPublicRepository } from "@/lib/github/analyze";
 import {
   GitHubApiError,
   getRequestTokenScope,
+  githubGraphQL,
   githubRequest,
   githubRequestOutcome,
+  hasAnyGitHubToken,
   hasRequestGitHubToken,
 } from "@/lib/github/client";
 import type {
@@ -259,6 +261,7 @@ export interface IssueQueryParams {
   sort?: "created" | "updated" | "comments";
   direction?: "desc" | "asc";
   page?: number;
+  cursor?: string;
   perPage?: 25 | 50 | 100;
   q?: string;
   labels?: string[];
@@ -270,6 +273,301 @@ export interface IssueQueryParams {
   forceRefresh?: boolean;
 }
 
+const REST_BATCH_PAGE_BUDGET = 10;
+
+function parseRestCursor(cursor: string | undefined, fallbackPage: number): {
+  restPage: number;
+  offset: number;
+  logicalPage: number;
+} {
+  if (!cursor) {
+    return { restPage: 1, offset: 0, logicalPage: Math.max(1, fallbackPage) };
+  }
+  const match = /^rest:(\d+):(\d+):(\d+)$/.exec(cursor.trim());
+  if (!match) {
+    throw new GitHubApiError("Invalid pagination cursor.", 400, null, "invalid");
+  }
+  const restPage = Number(match[1]);
+  const offset = Number(match[2]);
+  const logicalPage = Number(match[3]);
+  if (restPage < 1 || offset < 0 || offset >= 100 || logicalPage < 1) {
+    throw new GitHubApiError("Invalid pagination cursor.", 400, null, "invalid");
+  }
+  return { restPage, offset, logicalPage };
+}
+
+interface GraphQLIssueNode {
+  number: number;
+  title: string;
+  state: "OPEN" | "CLOSED";
+  url: string;
+  createdAt: string;
+  updatedAt: string;
+  bodyText?: string;
+  comments: { totalCount: number };
+  author: { login: string; avatarUrl: string; url: string } | null;
+  assignees: { nodes: { login: string; avatarUrl: string; url: string }[] };
+  labels: { nodes: { name: string; color: string; description?: string | null }[] };
+  milestone: { number: number; title: string; state: "OPEN" | "CLOSED" } | null;
+}
+
+interface GraphQLIssuesResponse {
+  repository: {
+    hasIssuesEnabled: boolean;
+    issues: {
+      totalCount: number;
+      pageInfo: {
+        hasNextPage: boolean;
+        hasPreviousPage: boolean;
+        startCursor: string | null;
+        endCursor: string | null;
+      };
+      nodes: GraphQLIssueNode[];
+    };
+  } | null;
+}
+
+async function getIssuesViaGraphQL(params: {
+  fullName: string;
+  state: "open" | "closed" | "all";
+  sort: "created" | "updated" | "comments";
+  direction: "desc" | "asc";
+  page: number;
+  perPage: 25 | 50 | 100;
+  cursor?: string;
+}): Promise<Omit<IssueListResponse, "cacheSource">> {
+  const [owner, name] = params.fullName.split("/");
+  const states =
+    params.state === "open"
+      ? ["OPEN"]
+      : params.state === "closed"
+        ? ["CLOSED"]
+        : ["OPEN", "CLOSED"];
+  const field =
+    params.sort === "updated"
+      ? "UPDATED_AT"
+      : params.sort === "comments"
+        ? "COMMENTS"
+        : "CREATED_AT";
+  const dir = params.direction === "asc" ? "ASC" : "DESC";
+
+  let after: string | null = null;
+  let before: string | null = null;
+  if (params.cursor) {
+    if (params.cursor.startsWith("gql:after:")) {
+      after = params.cursor.slice("gql:after:".length);
+    } else if (params.cursor.startsWith("gql:before:")) {
+      before = params.cursor.slice("gql:before:".length);
+    } else if (!params.cursor.startsWith("rest:")) {
+      throw new GitHubApiError("Invalid or expired pagination cursor.", 400, null, "invalid");
+    }
+  }
+
+  const query = `
+    query RepoIssues($owner: String!, $name: String!, $states: [IssueState!], $orderBy: IssueOrder, $first: Int, $after: String, $last: Int, $before: String) {
+      repository(owner: $owner, name: $name) {
+        hasIssuesEnabled
+        issues(states: $states, orderBy: $orderBy, first: $first, after: $after, last: $last, before: $before) {
+          totalCount
+          pageInfo {
+            hasNextPage
+            hasPreviousPage
+            startCursor
+            endCursor
+          }
+          nodes {
+            number
+            title
+            state
+            url
+            createdAt
+            updatedAt
+            bodyText
+            comments { totalCount }
+            author { login avatarUrl url }
+            assignees(first: 5) { nodes { login avatarUrl url } }
+            labels(first: 10) { nodes { name color description } }
+            milestone { number title state }
+          }
+        }
+      }
+    }
+  `;
+
+  const data = await githubGraphQL<GraphQLIssuesResponse>(query, {
+    owner,
+    name,
+    states,
+    orderBy: { field, direction: dir },
+    first: before ? null : params.perPage,
+    after,
+    last: before ? params.perPage : null,
+    before,
+  });
+
+  if (!data.repository) {
+    throw new GitHubApiError("Repository not found or not publicly accessible.", 404, null, "not_found");
+  }
+  if (!data.repository.hasIssuesEnabled) {
+    return {
+      items: [],
+      page: 1,
+      perPage: params.perPage,
+      hasNextPage: false,
+      hasPrevPage: false,
+      nextCursor: null,
+      prevCursor: null,
+      totalCount: 0,
+      searchLimited: false,
+      issuesEnabled: false,
+      source: "graphql",
+    };
+  }
+
+  const conn = data.repository.issues;
+  const items: IssueSummary[] = conn.nodes.map((node) => ({
+    number: node.number,
+    title: node.title,
+    state: node.state === "OPEN" ? "open" : "closed",
+    htmlUrl: node.url,
+    createdAt: node.createdAt,
+    updatedAt: node.updatedAt,
+    commentsCount: node.comments.totalCount,
+    author: node.author
+      ? { login: node.author.login, avatarUrl: node.author.avatarUrl, htmlUrl: node.author.url }
+      : null,
+    assignees: node.assignees.nodes.map((a) => ({
+      login: a.login,
+      avatarUrl: a.avatarUrl,
+      htmlUrl: a.url,
+    })),
+    labels: node.labels.nodes.map((l) => ({
+      name: l.name,
+      color: (l.color || "7057f5").replace(/^#/, ""),
+      description: l.description ?? null,
+    })),
+    milestone: node.milestone
+      ? {
+          number: node.milestone.number,
+          title: node.milestone.title,
+          state: node.milestone.state === "OPEN" ? "open" : "closed",
+        }
+      : null,
+    bodyPreview: buildBodyPreview(node.bodyText),
+  }));
+
+  return {
+    items,
+    page: params.page,
+    perPage: params.perPage,
+    hasNextPage: conn.pageInfo.hasNextPage,
+    hasPrevPage: conn.pageInfo.hasPreviousPage || Boolean(after) || params.page > 1,
+    nextCursor:
+      conn.pageInfo.hasNextPage && conn.pageInfo.endCursor
+        ? `gql:after:${conn.pageInfo.endCursor}`
+        : null,
+    prevCursor:
+      conn.pageInfo.hasPreviousPage && conn.pageInfo.startCursor
+        ? `gql:before:${conn.pageInfo.startCursor}`
+        : null,
+    totalCount: conn.totalCount,
+    searchLimited: false,
+    issuesEnabled: true,
+    source: "graphql",
+  };
+}
+
+async function getIssuesViaRestContinuation(params: {
+  fullName: string;
+  state: "open" | "closed" | "all";
+  sort: "created" | "updated" | "comments";
+  direction: "desc" | "asc";
+  page: number;
+  perPage: 25 | 50 | 100;
+  cursor?: string;
+}): Promise<Omit<IssueListResponse, "cacheSource">> {
+  const { restPage: startRestPage, offset: startOffset, logicalPage } = parseRestCursor(
+    params.cursor,
+    params.page,
+  );
+
+  // Legacy numeric page without cursor: walk forward from page 1 only if page > 1 and no cursor was supplied
+  const collected: IssueSummary[] = [];
+  let currentRestPage = startRestPage;
+  let currentOffset = startOffset;
+  let pagesFetched = 0;
+  let exhausted = false;
+  let nextRestPage = currentRestPage;
+  let nextOffset = 0;
+
+  while (collected.length < params.perPage && pagesFetched < REST_BATCH_PAGE_BUDGET) {
+    const batch = await githubRequest<RawGitHubIssue[]>(
+      `/repos/${params.fullName}/issues?state=${params.state}&sort=${params.sort}&direction=${params.direction}&per_page=100&page=${currentRestPage}`,
+    );
+    pagesFetched += 1;
+
+    let consumedAllInBatch = true;
+    for (let idx = currentOffset; idx < batch.length; idx += 1) {
+      const item = batch[idx];
+      if (!item.pull_request) {
+        collected.push(mapIssueSummary(item));
+        if (collected.length === params.perPage) {
+          // Check if there are still unconsumed pure issues on this same REST page
+          const hasMoreInBatch = batch.slice(idx + 1).some((rem) => !rem.pull_request);
+          if (hasMoreInBatch) {
+            nextRestPage = currentRestPage;
+            nextOffset = idx + 1;
+            consumedAllInBatch = false;
+          } else {
+            nextRestPage = currentRestPage + 1;
+            nextOffset = 0;
+          }
+          break;
+        }
+      }
+    }
+
+    if (collected.length === params.perPage) {
+      if (consumedAllInBatch && batch.length < 100) {
+        exhausted = true;
+      }
+      break;
+    }
+
+    if (batch.length < 100) {
+      exhausted = true;
+      nextRestPage = currentRestPage + 1;
+      nextOffset = 0;
+      break;
+    }
+
+    currentRestPage += 1;
+    currentOffset = 0;
+    nextRestPage = currentRestPage;
+    nextOffset = 0;
+  }
+
+  const continuationAvailable = !exhausted && (collected.length === params.perPage || pagesFetched >= REST_BATCH_PAGE_BUDGET);
+  const nextCursor = continuationAvailable
+    ? `rest:${nextRestPage}:${nextOffset}:${logicalPage + 1}`
+    : null;
+
+  return {
+    items: collected,
+    page: logicalPage,
+    perPage: params.perPage,
+    hasNextPage: continuationAvailable,
+    hasPrevPage: Boolean(params.cursor) || logicalPage > 1,
+    nextCursor,
+    prevCursor: null,
+    continuationAvailable,
+    totalCount: null,
+    searchLimited: false,
+    issuesEnabled: true,
+    source: "rest",
+  };
+}
+
 export async function getIssuesList(params: IssueQueryParams): Promise<IssueListResponse> {
   const metadata = await getVerifiedPublicMetadata(params.repository, params.forceRefresh);
   const fullName = metadata.full_name || params.repository;
@@ -277,6 +575,7 @@ export async function getIssuesList(params: IssueQueryParams): Promise<IssueList
   const sort = params.sort ?? "created";
   const direction = params.direction ?? "desc";
   const page = Math.max(1, params.page ?? 1);
+  const cursor = params.cursor?.trim() || undefined;
   const perPage = params.perPage ?? 25;
   const q = params.q?.trim() ?? "";
   const labels = (params.labels ?? []).map((l) => l.trim()).filter(Boolean);
@@ -293,6 +592,8 @@ export async function getIssuesList(params: IssueQueryParams): Promise<IssueList
       perPage,
       hasNextPage: false,
       hasPrevPage: false,
+      nextCursor: null,
+      prevCursor: null,
       totalCount: 0,
       searchLimited: false,
       issuesEnabled: false,
@@ -307,6 +608,7 @@ export async function getIssuesList(params: IssueQueryParams): Promise<IssueList
     sort,
     direction,
     page,
+    cursor: cursor ?? null,
     perPage,
     q,
     labels,
@@ -338,6 +640,8 @@ export async function getIssuesList(params: IssueQueryParams): Promise<IssueList
               perPage,
               hasNextPage: false,
               hasPrevPage: false,
+              nextCursor: null,
+              prevCursor: null,
               totalCount: 0,
               searchLimited: false,
               issuesEnabled: true,
@@ -350,6 +654,8 @@ export async function getIssuesList(params: IssueQueryParams): Promise<IssueList
             perPage,
             hasNextPage: false,
             hasPrevPage: false,
+            nextCursor: null,
+            prevCursor: null,
             totalCount: 1,
             searchLimited: false,
             issuesEnabled: true,
@@ -363,6 +669,8 @@ export async function getIssuesList(params: IssueQueryParams): Promise<IssueList
               perPage,
               hasNextPage: false,
               hasPrevPage: false,
+              nextCursor: null,
+              prevCursor: null,
               totalCount: 0,
               searchLimited: false,
               issuesEnabled: true,
@@ -410,6 +718,8 @@ export async function getIssuesList(params: IssueQueryParams): Promise<IssueList
           perPage,
           hasNextPage: page * perPage < cappedTotal && items.length > 0,
           hasPrevPage: page > 1,
+          nextCursor: null,
+          prevCursor: null,
           totalCount: result.total_count,
           searchLimited: result.total_count > 1000 || Boolean(result.incomplete_results),
           issuesEnabled: true,
@@ -417,44 +727,38 @@ export async function getIssuesList(params: IssueQueryParams): Promise<IssueList
         };
       }
 
-      // 3. Unfiltered browsing via REST /issues (supports repos with >1,000 issues)
-      // Step through REST pages of 100 so filtering out PRs never underfills a page.
-      const startIndex = (page - 1) * perPage;
-      const neededPlusOne = startIndex + perPage + 1;
-      const pureIssues: RawGitHubIssue[] = [];
-      let restPage = 1;
-      let exhausted = false;
-      const MAX_REST_PAGES = 6;
-
-      while (pureIssues.length < neededPlusOne && restPage <= MAX_REST_PAGES) {
-        const batch = await githubRequest<RawGitHubIssue[]>(
-          `/repos/${fullName}/issues?state=${state}&sort=${sort}&direction=${direction}&per_page=100&page=${restPage}`,
-        );
-        for (const item of batch) {
-          if (!item.pull_request) pureIssues.push(item);
+      // 3. Unfiltered repository browsing:
+      // Use GraphQL repository.issues cursor pagination when authenticated;
+      // otherwise use continuation-based REST pagination without artificial 600-record caps.
+      const useGraphQL = hasAnyGitHubToken() && (!cursor || !cursor.startsWith("rest:"));
+      if (useGraphQL) {
+        try {
+          return await getIssuesViaGraphQL({
+            fullName,
+            state,
+            sort,
+            direction,
+            page,
+            perPage,
+            cursor,
+          });
+        } catch (err) {
+          if (err instanceof GitHubApiError && (err.status === 400 || err.status === 401 || err.status === 404)) {
+            throw err;
+          }
+          // Fall back to REST continuation if GraphQL endpoint is temporarily unavailable
         }
-        if (batch.length < 100) {
-          exhausted = true;
-          break;
-        }
-        restPage += 1;
       }
 
-      const pageSlice = pureIssues.slice(startIndex, startIndex + perPage).map(mapIssueSummary);
-      const hasNextPage =
-        pureIssues.length > startIndex + perPage || (!exhausted && pageSlice.length === perPage);
-
-      return {
-        items: pageSlice,
+      return getIssuesViaRestContinuation({
+        fullName,
+        state,
+        sort,
+        direction,
         page,
         perPage,
-        hasNextPage,
-        hasPrevPage: page > 1,
-        totalCount: null,
-        searchLimited: false,
-        issuesEnabled: true,
-        source: "rest",
-      };
+        cursor,
+      });
     },
   );
 

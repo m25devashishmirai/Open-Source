@@ -82,9 +82,12 @@ export interface IssueListResponse {
   perPage: number;
   hasNextPage: boolean;
   hasPrevPage: boolean;
+  nextCursor: string | null;
+  prevCursor: string | null;
+  continuationAvailable?: boolean;
   totalCount: number | null;
   searchLimited: boolean;
   issuesEnabled: boolean;
-  source: "rest" | "search" | "direct";
+  source: "graphql" | "rest" | "search" | "direct";
   cacheSource: "fresh" | "memory";
 }
