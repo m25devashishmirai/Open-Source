@@ -1,6 +1,9 @@
+export type CacheOriginalSource = "gemini" | "browser-model" | "report";
+
 interface CacheEntry {
   text: string;
   source: "report" | "model";
+  originalSource: CacheOriginalSource;
   createdAt: number;
 }
 
@@ -40,14 +43,19 @@ export class AssistantResponseCache {
     return hit;
   }
 
-  set(key: string, text: string, source: "report" | "model"): void {
+  set(
+    key: string,
+    text: string,
+    source: "report" | "model",
+    originalSource: CacheOriginalSource = source === "report" ? "report" : "gemini",
+  ): void {
     if (this.entries.has(key)) {
       this.entries.delete(key);
     } else if (this.entries.size >= MAX_CACHE_ENTRIES) {
       const oldestKey = this.entries.keys().next().value;
       if (oldestKey !== undefined) this.entries.delete(oldestKey);
     }
-    this.entries.set(key, { text, source, createdAt: Date.now() });
+    this.entries.set(key, { text, source, originalSource, createdAt: Date.now() });
   }
 
   clear(): void {

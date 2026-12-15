@@ -2,6 +2,7 @@ export type ExternalProviderId = "gemini";
 
 export type ExternalProviderErrorKind =
   | "missing_key"
+  | "invalid_key"
   | "rate_limited"
   | "timeout"
   | "unavailable"

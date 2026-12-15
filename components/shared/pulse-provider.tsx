@@ -15,6 +15,7 @@ import type { AssistantWaveState } from "@/components/assistant/assistant-wave";
 import type { AssistantMessage } from "@/components/assistant/pulse-assistant-panel";
 import { CommandPalette } from "@/components/dashboard/command-palette";
 import { runAssistantTurn } from "@/lib/assistant/assistant-engine";
+import { normalizeConversationTurns } from "@/lib/assistant/conversation";
 import { assistantModelManager } from "@/lib/assistant/model-manager";
 import { FloatingAssistant } from "@/components/dashboard/floating-assistant";
 import {
@@ -628,6 +629,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
         streaming: boolean,
         error = false,
         verdict?: AssistantMessage["verdict"],
+        responseSource?: AssistantMessage["responseSource"],
       ) => {
         if (assistantReqSeqRef.current !== reqSeq) return;
         setAssistantConversations((prev) => {
@@ -637,9 +639,22 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
             ...prev,
             [targetRepoKey]: exists
               ? list.map((m) =>
-                  m.id === assistantMsgId ? { ...m, text, streaming, error, verdict } : m,
+                  m.id === assistantMsgId
+                    ? { ...m, text, streaming, error, verdict, responseSource }
+                    : m,
                 )
-              : [...list, { id: assistantMsgId, role: "assistant", text, streaming, error, verdict }],
+              : [
+                  ...list,
+                  {
+                    id: assistantMsgId,
+                    role: "assistant",
+                    text,
+                    streaming,
+                    error,
+                    verdict,
+                    responseSource,
+                  },
+                ],
           };
         });
       };
@@ -671,7 +686,9 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
           period,
           authScope: hasSessionToken ? "auth" : "public",
           comparedSummaries,
-          recentTurns: existingHistory.slice(-4).map((m) => ({ role: m.role, text: m.text })),
+          recentTurns: normalizeConversationTurns(
+            existingHistory.map((m) => ({ role: m.role, text: m.text })),
+          ),
           signal: controller.signal,
           onStatus: (status) => {
             if (assistantReqSeqRef.current !== reqSeq) return;
@@ -712,6 +729,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
               result.errorKind === "timeout" ||
               result.errorKind === "rate_limited",
             result.verdict,
+            result.metrics.responseSource,
           );
         }
       } finally {

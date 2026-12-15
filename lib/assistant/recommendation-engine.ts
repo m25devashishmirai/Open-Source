@@ -1,11 +1,15 @@
 import { formatDuration } from "@/components/dashboard/formatters";
-import type { HealthScore, RepositoryAnalysis } from "@/types";
+import type { HealthScore, RepositoryAnalysis, RepositoryArchitecture } from "@/types";
+import type { ConversationTurn } from "./conversation";
 
 export type DecisionType =
   | "contribution"
+  | "contribution_risks"
   | "beginner"
+  | "learning"
   | "production"
   | "sustainability"
+  | "architecture"
   | "general_verdict";
 
 export type DecisionVerdict =
@@ -16,21 +20,31 @@ export type DecisionVerdict =
 
 export function detectDecisionType(q: string): DecisionType | undefined {
   if (
-    /\b(beginner[\s-]*friendly|good\s+first|newcomer|easy\s+to\s+(start|contribute)|first\s+open[\s-]*source|what\s+should\s+i\s+contribute\s+first|where\s+to\s+start)\b/.test(
+    /\b(biggest\s+risk\w*|contribution\s+risk\w*|risk\w*\s+for\s+a?\s*(first[\s-]*time\s+)?contributor\w*|what\s+could\s+go\s+wrong|biggest\s+weakness\w*|weakness\w*)\b/.test(
+      q,
+    )
+  ) {
+    return "contribution_risks";
+  }
+  if (
+    /\b(beginner[\s-]*friendly|good\s+first|newcomer\w*|easy\s+to\s+(start|contribute)|first\s+open[\s-]*source|what\s+should\s+i\s+contribute\s+first|where\s+to\s+start)\b/.test(
       q,
     )
   ) {
     return "beginner";
   }
+  if (/\b(should\s+i\s+learn|worth\s+learning|recommend\s+learning|learn\s+this\s+(framework|library|tool|project))\b/.test(q)) {
+    return "learning";
+  }
   if (
-    /\b(worth\s+contribut\w*|should\s+i\s+contribut\w*|good\s+(?:repo|repository|project)\s+to\s+contribut\w*|good\s+open[\s-]*source|should\s+i\s+learn)\b/.test(
+    /\b(worth\s+contribut\w*|should\s+i\s+contribut\w*|good\s+(?:repo|repository|project)\s+to\s+contribut\w*|good\s+open[\s-]*source)\b/.test(
       q,
     )
   ) {
     return "contribution";
   }
   if (
-    /\b(production[\s-]*ready|use\s+(it|this)\s+in\s+(my\s+)?(project|production)|safe\s+to\s+adopt|suitable\s+for\s+production|choose\s+this\s+over)\b/.test(
+    /\b(production[\s-]*ready|use\s+(it|this)\s+in\s+(my\s+)?(project|production)|should\s+i\s+use\s+this|safe\s+to\s+adopt|suitable\s+for\s+production|choose\s+this\s+over)\b/.test(
       q,
     )
   ) {
@@ -43,8 +57,11 @@ export function detectDecisionType(q: string): DecisionType | undefined {
   ) {
     return "sustainability";
   }
+  if (/\b(architecture|module\s+structure|how\s+are\s+files\s+connected|dependency\s+graph)\b/.test(q)) {
+    return "architecture";
+  }
   if (
-    /\b(would\s+you\s+recommend|do\s+you\s+recommend|final\s+verdict|give\s+me\s+a\s+verdict|overall\s+verdict|biggest\s+weakness(es)?|biggest\s+risks?)\b/.test(
+    /\b(would\s+you\s+recommend|do\s+you\s+recommend|final\s+verdict|give\s+me\s+a\s+verdict|overall\s+verdict)\b/.test(
       q,
     )
   ) {
@@ -58,7 +75,7 @@ export function extractVerdictBadge(text: string): DecisionVerdict | undefined {
   const tail = text.slice(-220);
   const sample = `${head}\n${tail}`;
   if (/\binsufficient\s+evidence\b/i.test(sample)) return "INSUFFICIENT EVIDENCE";
-  if (/\bconditional\b/i.test(sample) || /\*\*mixed\b|\bwith\s+caveats\b/i.test(sample)) {
+  if (/\bconditional\b/i.test(sample) || /\*\*mixed\b|\bwith\s+(caveats|reservations)\b/i.test(sample)) {
     return "CONDITIONAL";
   }
   if (/^\s*\*{0,2}yes\b|\bfinal\s+verdict\s*[—:-]\s*yes\b/im.test(sample)) return "YES";
@@ -74,6 +91,7 @@ export function buildDeterministicRecommendation(
   decisionType: DecisionType,
   analysis: RepositoryAnalysis,
   health: HealthScore,
+  architecture?: RepositoryArchitecture | null,
 ): string {
   const name = analysis.repository.full_name;
   const availableMetrics = health.metrics.filter((m) => m.score !== null);
@@ -93,6 +111,17 @@ export function buildDeterministicRecommendation(
       ? null
       : analysis.releases.monthly.reduce((sum, m) => sum + m.count, 0);
 
+  if (decisionType === "architecture") {
+    if (!architecture || architecture.nodes.length === 0) {
+      return `Architecture analysis for **${name}** has not been loaded yet. Open the **Architecture** tab in the workspace to inspect module layers, dependencies, and directory structure, then ask again.`;
+    }
+    const topLayers = architecture.nodes
+      .slice(0, 4)
+      .map((n) => `${n.label} (${n.fileCount} files)`)
+      .join(", ");
+    return `**${name}** is organized into **${architecture.nodes.length}** architectural layers across **${architecture.totalFiles}** sampled files: ${topLayers}.`;
+  }
+
   // Insufficient evidence guard
   if (health.score === null || health.coverage < 50) {
     const missingList = missingMetrics.length
@@ -108,6 +137,69 @@ export function buildDeterministicRecommendation(
       `**Next step**`,
       `Check the repository's recent GitHub issues and commit log directly before committing time or adopting it.`,
       verdictFooter("INSUFFICIENT EVIDENCE", "more repository signals are needed"),
+    ].join("\n\n");
+  }
+
+  if (decisionType === "contribution_risks") {
+    const risks: string[] = [];
+    if (medianResp !== null && medianResp > 72) {
+      risks.push(
+        `Slow maintainer feedback: median first response is **${formatDuration(medianResp)}** (${analysis.issues.responses} observed replies), so PRs or questions may wait.`,
+      );
+    } else if (medianResp === null) {
+      risks.push(`Issue first-response timing is unavailable in the sampled window, making maintainer responsiveness uncertain.`);
+    }
+    if (busFactor !== null && busFactor <= 2) {
+      risks.push(
+        `High contributor concentration: bus factor is **${busFactor}**${
+          analysis.contributors.topSharePct != null ? ` (top author accounts for **${analysis.contributors.topSharePct}%** of sampled commits)` : ""
+        }.`,
+      );
+    }
+    if (starterCount === 0) {
+      risks.push(`No open issues labeled \`good first issue\` or \`help wanted\` were found in the recent ${analysis.issues.sampled}-issue sample.`);
+    }
+    if (missingMetrics.length > 0) {
+      risks.push(`Incomplete signal coverage (${health.coverage}%): missing ${missingMetrics.map((m) => m.label.toLowerCase()).join(", ")}.`);
+    }
+    if (risks.length === 0) {
+      risks.push(
+        `Even with strong activity (**${commits12w ?? 0}** commits in 12 weeks) and a **${health.score}/100** score, median PR merge time is **${
+          medianMerge !== null ? formatDuration(medianMerge) : "unavailable"
+        }** and large codebases often have strict review standards.`,
+      );
+    }
+    return risks.slice(0, 2).join(" ");
+  }
+
+  if (decisionType === "learning") {
+    const active = (commits12w ?? 0) >= 6 && health.score >= 60;
+    const verdict: DecisionVerdict = active ? "YES" : (commits12w ?? 0) === 0 ? "NO" : "CONDITIONAL";
+    const headline =
+      verdict === "YES"
+        ? `**Yes, ${name} is an active project worth learning from.**`
+        : verdict === "NO"
+          ? `**No, ${name} shows stalled recent activity and may be less useful to invest learning time in.**`
+          : `**Conditionally — ${name} has useful signals, though recent momentum or coverage is mixed.**`;
+
+    const notes = [
+      `Primary language is **${analysis.repository.language ?? "unspecified"}** with **${analysis.repository.stargazers_count.toLocaleString()}** stars.`,
+      commits12w !== null
+        ? `**${commits12w.toLocaleString()}** commits in the last 12 weeks (${contributorCount} contributors sampled).`
+        : `Commit activity is ${analysis.activity.coverage}.`,
+      `Note: repository health metrics reflect maintenance momentum, not tutorial quality or job-market demand.`,
+    ];
+    return [
+      headline,
+      notes.map((n) => `- ${n}`).join("\n"),
+      verdictFooter(
+        verdict,
+        verdict === "YES"
+          ? "active codebase with strong community adoption"
+          : verdict === "NO"
+            ? "low recent development activity"
+            : "evaluate documentation and ecosystem fit first",
+      ),
     ].join("\n\n");
   }
 
@@ -301,4 +393,66 @@ export function buildDeterministicRecommendation(
           : "limited recent activity or responsiveness",
     ),
   ].join("\n\n");
+}
+
+/**
+ * Resolves follow-up questions ("Why?", "What should I do next?", "What about beginners?", etc.)
+ * using the preceding conversation turns when Gemini is unavailable.
+ */
+export function buildContextualFollowUpFallback(
+  question: string,
+  recentTurns: ReadonlyArray<ConversationTurn>,
+  analysis: RepositoryAnalysis,
+  health: HealthScore,
+  architecture?: RepositoryArchitecture | null,
+): string {
+  const q = question.toLowerCase();
+  const prevUser = [...recentTurns].reverse().find((t) => t.role === "user")?.text.toLowerCase() ?? "";
+  const prevAssistant = [...recentTurns].reverse().find((t) => t.role === "assistant")?.text ?? "";
+  const name = analysis.repository.full_name;
+  const commits12w =
+    analysis.activity.weekly.length > 0
+      ? analysis.activity.weekly.slice(-12).reduce((sum, w) => sum + w.total, 0)
+      : null;
+  const busFactor = analysis.contributors.busFactor50 ?? null;
+  const medianResp = analysis.issues.medianFirstResponseHours;
+
+  if (/\bbeginner\b/.test(q)) {
+    return buildDeterministicRecommendation("beginner", analysis, health, architecture);
+  }
+  if (/\bfinal\s+verdict\b/.test(q)) {
+    const inferredType = detectDecisionType(prevUser) ?? "general_verdict";
+    return buildDeterministicRecommendation(inferredType, analysis, health, architecture);
+  }
+  if (/\bwhat\s+should\s+i\s+do\s+next\b/.test(q)) {
+    const starter = analysis.issues.starterIssues?.[0];
+    return starter
+      ? `For **${name}**, start by inspecting **#${starter.number}** (${starter.title}) and reviewing recent merged pull requests to match the project's contribution guidelines.`
+      : `For **${name}**, inspect open issues with clear reproduction steps or recent pull requests in the Issues tab before opening a PR.`;
+  }
+
+  // Contextual "Why?" / "Why not?" / "Explain further" / "Are you sure?"
+  if (/\b(contribut|worth|learn|production|dying|sustainable)\b/.test(prevUser) || /\b(worth\s+contributing|recommend\s+contributing)\b/i.test(prevAssistant)) {
+    const parts: string[] = [];
+    if (commits12w !== null) {
+      parts.push(`**${commits12w.toLocaleString()}** commits in the last 12 weeks`);
+    }
+    if (busFactor !== null) {
+      parts.push(`a bus factor of **${busFactor}** across **${analysis.contributors.totalSampled}** sampled contributors`);
+    }
+    if (medianResp !== null) {
+      parts.push(`a median issue first-response time of **${formatDuration(medianResp)}** (${analysis.issues.responses} replies)`);
+    }
+    if (health.score !== null) {
+      parts.push(`an overall health score of **${health.score}/100** (${health.coverage}% coverage)`);
+    }
+    return `That recommendation for **${name}** is based on ${parts.join(", ")}.`;
+  }
+
+  return buildDeterministicRecommendation(
+    detectDecisionType(prevUser) ?? "contribution_risks",
+    analysis,
+    health,
+    architecture,
+  );
 }

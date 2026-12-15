@@ -6,11 +6,10 @@ export type AssistantIntent =
   | "gratitude"
   | "help"
   | "direct_metric"
-  | "decision_recommendation"
   | "repository_summary"
+  | "decision_recommendation"
   | "analytical_explanation"
   | "follow_up"
-  | "complex_reasoning"
   | "unsupported";
 
 export type DirectMetricKey =
@@ -26,11 +25,11 @@ export type DirectMetricKey =
   | "contributors_count"
   | "top_contributors"
   | "bus_factor"
-  | "issue_response"
   | "issue_resolution"
+  | "issue_response"
   | "pr_merge"
-  | "releases_count"
   | "latest_release"
+  | "releases_count"
   | "release_cadence"
   | "available_metrics"
   | "missing_metrics"
@@ -38,10 +37,11 @@ export type DirectMetricKey =
 
 export interface ClassificationResult {
   intent: AssistantIntent;
-  normalizedText: string;
-  questionText: string;
   metricKey?: DirectMetricKey;
   decisionType?: DecisionType;
+  hasFormattingConstraint: boolean;
+  questionText: string;
+  normalizedText: string;
   classificationMs: number;
 }
 
@@ -53,8 +53,13 @@ const GRATITUDE_RE =
   /^(thanks|thank\s+you|thx|ty|tysm|many\s+thanks|appreciate\s+it|cheers)$/i;
 const HELP_RE =
   /^(help|who\s+are\s+you|what\s+can\s+you\s+do|what\s+do\s+you\s+do|capabilities|how\s+to\s+use)$/i;
+
 const FOLLOW_UP_RE =
-  /^(why\??|how\s+so\??|more\s+details?|tell\s+me\s+more|explain\s+more|elaborate|and\??|what\s+else\??)$/i;
+  /^(why|why\s+not|how\s+so|more\s+details?|tell\s+me\s+more|explain\s+more|explain\s+further|elaborate|and|what\s+else|what\s+do\s+you\s+mean|is\s+that\s+concerning|give\s+me\s+an\s+example|what\s+should\s+i\s+do\s+next|how\s+can\s+i\s+improve\s+(it|this)|what\s+about\s+beginners|give\s+me\s+a\s+final\s+verdict|explain\s+in\s+simpler\s+terms|make\s+it\s+shorter|summarize\s+in\s+two\s+sentences|which\s+one\s+would\s+you\s+choose|are\s+you\s+sure)$/i;
+
+const FORMATTING_CONSTRAINT_RE =
+  /\b(in\s+(exactly\s+)?(one|two|three|1|2|3)\s+sentences?|in\s+\d+\s+words?|exactly\s+(one|two|three|\d+)|give\s+me\s+(three|3)\s+|just\s+say\s+yes\s+or\s+no|answer\s+in\s+(one|two|three)\s+sentences?|explain\s+in\s+detail|make\s+it\s+shorter|simpler\s+terms)\b/i;
+
 const UNSUPPORTED_RE =
   /\b(api\s*key|password|secret|env\s*var|environment\s*variable|token|hack|exploit|weather|recipe)\b/i;
 
@@ -80,11 +85,18 @@ function detectDirectMetric(q: string): DirectMetricKey | undefined {
   if (/\b(metric\s+coverage|coverage\s+percent|how\s+much\s+coverage)\b/.test(q)) {
     return "coverage";
   }
-  if (/\b(why|improve|better|low|affect|affects|affecting|compare|vs|versus)\b/.test(q)) {
-    // Analytical explanations or comparisons are handled by analytical_explanation / model
+  // Never route analytical, interpretive, comparison, or formatting-constrained questions to direct metrics
+  if (
+    /\b(why|improve|better|low|affect|affects|affecting|compare|vs|versus|risk|weakness\w*|mistake\w*|recommend|should|would|could|explain|summarize|sentence\w*|word\w*|concerning|beginner\w*)\b/.test(
+      q,
+    )
+  ) {
     return undefined;
   }
-  if (/\b(health\s+score|overall\s+score|what\s+is\s+the\s+score|score)\b/.test(q) && !/\bissue\b|\bcontributor\b|\brelease\b/.test(q)) {
+  if (
+    /\b(what\s+is\s+the\s+health\s+score|health\s+score|overall\s+score|what\s+is\s+the\s+score)\b/.test(q) &&
+    !/\bissue\b|\bcontributor\b|\brelease\b|\bhealthy\b/.test(q)
+  ) {
     return "health_score";
   }
   if (/\b(how\s+many\s+stars|star\s+count|stars)\b/.test(q)) return "stars";
@@ -97,7 +109,7 @@ function detectDirectMetric(q: string): DirectMetricKey | undefined {
   if (/\b(created|creation\s+date|how\s+old|when\s+was\s+it\s+created)\b/.test(q)) {
     return "created_at";
   }
-  if (/\b(commit\s+count|how\s+many\s+commits|commits\s+in\s+12|weekly\s+commits)\b/.test(q)) {
+  if (/\b(commit\s+count|how\s+many\s+commits|commits\s+in\s+(the\s+last\s+)?12|weekly\s+commits)\b/.test(q)) {
     return "commits";
   }
   if (/\b(bus\s+factor|concentration|maintains\s+most|who\s+maintains)\b/.test(q)) {
@@ -106,7 +118,7 @@ function detectDirectMetric(q: string): DirectMetricKey | undefined {
   if (/\b(top\s+contributors|most\s+contributions|leading\s+contributors)\b/.test(q)) {
     return "top_contributors";
   }
-  if (/\b(how\s+many\s+contributors|contributor\s+count|contributors)\b/.test(q)) {
+  if (/\b(how\s+many\s+contributors|contributor\s+count|contributors\s+sampled)\b/.test(q)) {
     return "contributors_count";
   }
   if (/\b(issue\s+resolution|closing\s+time|time\s+to\s+close|closed\s+issues)\b/.test(q)) {
@@ -115,13 +127,13 @@ function detectDirectMetric(q: string): DirectMetricKey | undefined {
   if (/\b(issues?\s+answered|first\s+response|issue\s+response|how\s+quickly\s+are\s+issues)\b/.test(q)) {
     return "issue_response";
   }
-  if (/\b(pull\s+requests?|pr\s+merge|merge\s+time|merge\s+rate|prs?\s+take)\b/.test(q)) {
+  if (/\b(pr\s+merge|pull\s+request\s+merge|merge\s+time|prs?\s+merged)\b/.test(q)) {
     return "pr_merge";
   }
-  if (/\b(latest\s+release|newest\s+release|last\s+release|current\s+version)\b/.test(q)) {
+  if (/\b(latest\s+release|newest\s+release|last\s+release|recent\s+release)\b/.test(q)) {
     return "latest_release";
   }
-  if (/\b(release\s+cadence|release\s+interval|how\s+often.*release)\b/.test(q)) {
+  if (/\b(release\s+cadence|release\s+frequency|how\s+often.*release)\b/.test(q)) {
     return "release_cadence";
   }
   if (/\b(how\s+many\s+releases|release\s+count|releases\s+in\s+12)\b/.test(q)) {
@@ -130,30 +142,36 @@ function detectDirectMetric(q: string): DirectMetricKey | undefined {
   return undefined;
 }
 
-export function classifyIntent(rawInput: string, hasHistory = false): ClassificationResult {
+export function classifyIntent(rawQuestion: string, hasHistory = false): ClassificationResult {
   const start = typeof performance !== "undefined" ? performance.now() : Date.now();
-  const trimmed = rawInput.trim();
+  const trimmed = rawQuestion.trim();
   const normalized = normalizeQuestionText(trimmed);
 
   const finish = (
     intent: AssistantIntent,
-    questionText = trimmed,
+    questionText: string,
+    hasFormattingConstraint: boolean,
     metricKey?: DirectMetricKey,
     decisionType?: DecisionType,
   ): ClassificationResult => ({
     intent,
-    normalizedText: normalizeQuestionText(questionText),
-    questionText,
     metricKey,
     decisionType,
-    classificationMs: Math.max(0, (typeof performance !== "undefined" ? performance.now() : Date.now()) - start),
+    hasFormattingConstraint,
+    questionText,
+    normalizedText: normalizeQuestionText(questionText),
+    classificationMs: Math.max(
+      0,
+      (typeof performance !== "undefined" ? performance.now() : Date.now()) - start,
+    ),
   });
 
-  if (!normalized) return finish("unsupported", trimmed);
-  if (GREETING_RE.test(normalized)) return finish("greeting", trimmed);
-  if (FAREWELL_RE.test(normalized)) return finish("farewell", trimmed);
-  if (GRATITUDE_RE.test(normalized)) return finish("gratitude", trimmed);
-  if (HELP_RE.test(normalized)) return finish("help", trimmed);
+  if (!normalized || GREETING_RE.test(normalized)) {
+    return finish("greeting", trimmed, false);
+  }
+  if (FAREWELL_RE.test(normalized)) return finish("farewell", trimmed, false);
+  if (GRATITUDE_RE.test(normalized)) return finish("gratitude", trimmed, false);
+  if (HELP_RE.test(normalized)) return finish("help", trimmed, false);
 
   // Strip leading greeting if followed by an actual question (e.g. "Hi, why is the score low?")
   let effective = trimmed;
@@ -162,32 +180,36 @@ export function classifyIntent(rawInput: string, hasHistory = false): Classifica
     effective = leadingMatch[1].trim();
   }
   const effectiveNorm = normalizeQuestionText(effective);
+  const hasFormattingConstraint = FORMATTING_CONSTRAINT_RE.test(effectiveNorm);
 
   if (UNSUPPORTED_RE.test(effectiveNorm)) {
-    return finish("unsupported", effective);
+    return finish("unsupported", effective, hasFormattingConstraint);
   }
 
   if (FOLLOW_UP_RE.test(effectiveNorm) && hasHistory) {
-    return finish("follow_up", effective);
+    return finish("follow_up", effective, hasFormattingConstraint);
   }
 
   const decisionType = detectDecisionType(effectiveNorm);
-  if (decisionType) {
-    return finish("decision_recommendation", effective, undefined, decisionType);
+  // Explicit formatting/custom analytical requests (e.g. "In exactly two sentences, explain the biggest risk...")
+  // must route as analytical_explanation so Gemini respects the user's exact format and does not emit a canned verdict card.
+  if (decisionType && !hasFormattingConstraint && decisionType !== "contribution_risks" && decisionType !== "architecture") {
+    return finish("decision_recommendation", effective, hasFormattingConstraint, undefined, decisionType);
   }
 
-  const metricKey = detectDirectMetric(effectiveNorm);
-  if (metricKey) {
-    return finish("direct_metric", effective, metricKey);
+  if (!hasFormattingConstraint) {
+    const metricKey = detectDirectMetric(effectiveNorm);
+    if (metricKey) {
+      return finish("direct_metric", effective, false, metricKey);
+    }
   }
 
-  if (/\b(summarize|summary|overview|tell\s+me\s+about\s+(this|the)\s+repo|how\s+is\s+(this|the)\s+repo\s+doing)\b/.test(effectiveNorm)) {
-    return finish("repository_summary", effective);
+  if (
+    !hasFormattingConstraint &&
+    /\b(tell\s+me\s+about\s+(this|the)\s+repo|repository\s+overview|repo\s+summary)\b/.test(effectiveNorm)
+  ) {
+    return finish("repository_summary", effective, false);
   }
 
-  if (/\b(why|affect|affects|improve|better|low|compare|score\s+breakdown|diagnos|bottleneck|risk)\b/.test(effectiveNorm)) {
-    return finish("analytical_explanation", effective);
-  }
-
-  return finish("complex_reasoning", effective);
+  return finish("analytical_explanation", effective, hasFormattingConstraint, undefined, decisionType);
 }

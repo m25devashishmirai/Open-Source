@@ -26,6 +26,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AssistantMarkdown } from "@/components/assistant/assistant-markdown";
 import { AssistantWave, type AssistantWaveState } from "@/components/assistant/assistant-wave";
+import type { ResponseSource } from "@/lib/assistant/assistant-engine";
 import type { DecisionVerdict } from "@/lib/assistant/recommendation-engine";
 import type { HealthScore, RepositoryAnalysis } from "@/types";
 
@@ -36,6 +37,7 @@ export interface AssistantMessage {
   streaming?: boolean;
   error?: boolean;
   verdict?: DecisionVerdict;
+  responseSource?: ResponseSource;
 }
 
 interface PulseAssistantPanelProps {
@@ -318,6 +320,14 @@ export function PulseAssistantPanel({
                         <RotateCcw size={12} />
                         {msg.error ? "Retry" : "Regenerate"}
                       </button>
+                    )}
+                    {msg.responseSource === "fallback" && (
+                      <span
+                        className="ai-source-badge"
+                        title="Generated using deterministic report fallback because Gemini was unavailable"
+                      >
+                        Basic mode
+                      </span>
                     )}
                   </div>
                 )}

@@ -5,16 +5,26 @@ import {
   type ComparisonSummaryInput,
   type ConversationTurn,
 } from "./context-builder";
+import { normalizeConversationTurns } from "./conversation";
 import { buildInstantConversationalResponse } from "./instant-responses";
 import { classifyIntent, type AssistantIntent } from "./intent-classifier";
 import { assistantModelManager } from "./model-manager";
 import {
+  buildContextualFollowUpFallback,
   buildDeterministicRecommendation,
   extractVerdictBadge,
   type DecisionVerdict,
 } from "./recommendation-engine";
 import { resolveReportResponse } from "./report-resolver";
-import { assistantResponseCache } from "./response-cache";
+import { assistantResponseCache, type CacheOriginalSource } from "./response-cache";
+
+export type ResponseSource =
+  | "instant"
+  | "report"
+  | "gemini"
+  | "browser-model"
+  | "fallback"
+  | "cache";
 
 export interface AssistantMetrics {
   intent: AssistantIntent;
@@ -26,6 +36,12 @@ export interface AssistantMetrics {
     | "model-stream"
     | "model-sync"
     | "fallback";
+  responseSource: ResponseSource;
+  originalSource?: CacheOriginalSource;
+  providerName?: string;
+  providerModel?: string;
+  providerStatus?: number;
+  fallbackReason?: string;
   classificationMs: number;
   availabilityMs: number;
   sessionInitMs: number;
@@ -80,14 +96,22 @@ async function streamFromExternalApi(params: {
   onFirstToken: () => void;
   onChunk: (accumulated: string) => void;
 }): Promise<
-  | { kind: "ok"; text: string }
-  | { kind: "unavailable"; rateLimited?: boolean }
-  | { kind: "interrupted"; partialText: string }
+  | { kind: "ok"; text: string; providerName?: string; providerModel?: string; status: number }
+  | {
+      kind: "unavailable";
+      rateLimited?: boolean;
+      status?: number;
+      reason?: string;
+      providerName?: string;
+      providerModel?: string;
+    }
+  | { kind: "interrupted"; partialText: string; providerName?: string; providerModel?: string }
 > {
   if (typeof fetch !== "function" || typeof window === "undefined") {
-    return { kind: "unavailable" };
+    return { kind: "unavailable", reason: "no_browser_fetch" };
   }
 
+  const normalizedTurns = normalizeConversationTurns(params.recentTurns);
   let response: Response;
   try {
     response = await fetch("/api/assistant", {
@@ -97,19 +121,36 @@ async function streamFromExternalApi(params: {
         repository: params.repository,
         question: params.question,
         reportContext: params.reportContext,
-        recentTurns: params.recentTurns.slice(-4),
+        recentTurns: normalizedTurns,
       }),
       signal: params.signal,
     });
   } catch {
-    return { kind: "unavailable" };
+    return { kind: "unavailable", reason: "network_error" };
   }
 
+  const providerName = response.headers.get("x-pulse-provider") || undefined;
+  const providerModel = response.headers.get("x-pulse-model") || undefined;
+  const headerErrorKind = response.headers.get("x-pulse-error-kind") || undefined;
+
   if (response.status === 429) {
-    return { kind: "unavailable", rateLimited: true };
+    return {
+      kind: "unavailable",
+      rateLimited: true,
+      status: 429,
+      reason: headerErrorKind || "rate_limited",
+      providerName,
+      providerModel,
+    };
   }
   if (!response.ok || !response.body) {
-    return { kind: "unavailable" };
+    return {
+      kind: "unavailable",
+      status: response.status,
+      reason: headerErrorKind || `http_${response.status}`,
+      providerName,
+      providerModel,
+    };
   }
 
   const reader = response.body.getReader();
@@ -155,21 +196,29 @@ async function streamFromExternalApi(params: {
             params.onChunk(accumulated);
           }
           if (event.done) {
-            return { kind: "ok", text: accumulated };
+            return {
+              kind: "ok",
+              text: accumulated,
+              providerName,
+              providerModel,
+              status: response.status,
+            };
           }
         } catch {
           // Ignore malformed SSE comment lines
         }
       }
     }
-    return accumulated ? { kind: "ok", text: accumulated } : { kind: "unavailable" };
+    return accumulated
+      ? { kind: "ok", text: accumulated, providerName, providerModel, status: response.status }
+      : { kind: "unavailable", status: response.status, reason: "empty_stream", providerName, providerModel };
   } catch {
     if (params.signal.aborted) {
       throw new Error("ABORTED");
     }
     return accumulated
-      ? { kind: "interrupted", partialText: accumulated }
-      : { kind: "unavailable" };
+      ? { kind: "interrupted", partialText: accumulated, providerName, providerModel }
+      : { kind: "unavailable", reason: "stream_error", providerName, providerModel };
   } finally {
     reader.releaseLock();
   }
@@ -199,19 +248,52 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
 
   const makeMetrics = (
     partial: Omit<AssistantMetrics, "intent" | "classificationMs" | "totalMs">,
-  ): AssistantMetrics => ({
-    intent: classified.intent,
-    classificationMs: classified.classificationMs,
-    totalMs: nowMs(),
-    ...partial,
-  });
+  ): AssistantMetrics => {
+    const built: AssistantMetrics = {
+      intent: classified.intent,
+      classificationMs: classified.classificationMs,
+      totalMs: nowMs(),
+      ...partial,
+    };
+    if (process.env.NODE_ENV === "development") {
+      console.debug("[pulse-ai]", {
+        intent: built.intent,
+        route: built.path,
+        responseSource: built.responseSource,
+        originalSource: built.originalSource,
+        provider: built.providerName,
+        model: built.providerModel,
+        status: built.providerStatus,
+        ttftMs: Math.round(built.timeToFirstTokenMs),
+        totalMs: Math.round(built.totalMs),
+        contextBytes: built.contextPayloadBytes,
+        fallbackReason: built.fallbackReason,
+        cacheHit: built.cacheHit,
+      });
+    }
+    return built;
+  };
 
   const buildOfflineFallback = () => {
     if (!analysis || !health) {
       return "Select or analyze a GitHub repository first so I can answer using its Pulse report.";
     }
-    if (classified.intent === "decision_recommendation" && classified.decisionType) {
-      return buildDeterministicRecommendation(classified.decisionType, analysis, health);
+    if (classified.intent === "follow_up") {
+      return buildContextualFollowUpFallback(
+        classified.questionText,
+        recentTurns,
+        analysis,
+        health,
+        architecture,
+      );
+    }
+    if (classified.decisionType) {
+      return buildDeterministicRecommendation(
+        classified.decisionType,
+        analysis,
+        health,
+        architecture,
+      );
     }
     return resolveReportResponse(classified.questionText, classified.metricKey, analysis, health);
   };
@@ -233,6 +315,7 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
       aborted: false,
       metrics: makeMetrics({
         path: "instant",
+        responseSource: "instant",
         availabilityMs: 0,
         sessionInitMs: 0,
         contextMs: 0,
@@ -254,6 +337,7 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
       aborted: false,
       metrics: makeMetrics({
         path: "instant",
+        responseSource: "instant",
         availabilityMs: 0,
         sessionInitMs: 0,
         contextMs: 0,
@@ -280,6 +364,7 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
       aborted: false,
       metrics: makeMetrics({
         path: "report",
+        responseSource: "report",
         availabilityMs: 0,
         sessionInitMs: 0,
         contextMs: 0,
@@ -323,6 +408,8 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
             : undefined,
         metrics: makeMetrics({
           path: "cache",
+          responseSource: "cache",
+          originalSource: cached.originalSource,
           availabilityMs: 0,
           sessionInitMs: 0,
           contextMs: 0,
@@ -350,6 +437,10 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
 
   // Tier 3: External Server-Side AI Provider (/api/assistant)
   let externalRateLimited = false;
+  let externalFallbackReason: string | undefined;
+  let externalProviderName: string | undefined;
+  let externalProviderModel: string | undefined;
+  let externalStatus: number | undefined;
   if (!disableExternalProvider) {
     onStatus?.("Analyzing repository...");
     let firstExternalTokenMs = 0;
@@ -374,6 +465,9 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
           errorKind: "aborted",
           metrics: makeMetrics({
             path: "external-stream",
+            responseSource: "gemini",
+            providerName: extResult.providerName,
+            providerModel: extResult.providerModel,
             availabilityMs: 0,
             sessionInitMs: 0,
             contextMs,
@@ -389,7 +483,7 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
 
       if (extResult.kind === "ok" && extResult.text.trim()) {
         const finalText = extResult.text.trim();
-        if (cacheKey) assistantResponseCache.set(cacheKey, finalText, "model");
+        if (cacheKey) assistantResponseCache.set(cacheKey, finalText, "model", "gemini");
         return {
           text: finalText,
           aborted: false,
@@ -399,6 +493,10 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
               : undefined,
           metrics: makeMetrics({
             path: "external-stream",
+            responseSource: "gemini",
+            providerName: extResult.providerName ?? "gemini",
+            providerModel: extResult.providerModel,
+            providerStatus: extResult.status,
             availabilityMs: 0,
             sessionInitMs: 0,
             contextMs,
@@ -424,6 +522,10 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
           errorKind: "generation_failed",
           metrics: makeMetrics({
             path: "external-stream",
+            responseSource: "gemini",
+            providerName: extResult.providerName ?? "gemini",
+            providerModel: extResult.providerModel,
+            fallbackReason: "stream_interrupted",
             availabilityMs: 0,
             sessionInitMs: 0,
             contextMs,
@@ -437,8 +539,12 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
         };
       }
 
-      if (extResult.kind === "unavailable" && extResult.rateLimited) {
-        externalRateLimited = true;
+      if (extResult.kind === "unavailable") {
+        externalRateLimited = Boolean(extResult.rateLimited);
+        externalFallbackReason = extResult.reason;
+        externalProviderName = extResult.providerName;
+        externalProviderModel = extResult.providerModel;
+        externalStatus = extResult.status;
       }
     } catch {
       if (signal.aborted) {
@@ -448,6 +554,7 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
           errorKind: "aborted",
           metrics: makeMetrics({
             path: "external-stream",
+            responseSource: "gemini",
             availabilityMs: 0,
             sessionInitMs: 0,
             contextMs,
@@ -460,7 +567,10 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
           }),
         };
       }
+      externalFallbackReason = "external_exception";
     }
+  } else {
+    externalFallbackReason = "external_disabled";
   }
 
   // Tier 4: Browser-based LanguageModel fallback
@@ -473,6 +583,8 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
       errorKind: "aborted",
       metrics: makeMetrics({
         path: "fallback",
+        responseSource: "fallback",
+        fallbackReason: "aborted",
         availabilityMs: availability.durationMs,
         sessionInitMs: 0,
         contextMs,
@@ -487,11 +599,8 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
   }
 
   if (availability.state !== "available") {
-    // Tier 5: Intelligent deterministic offline fallback
+    // Tier 5: Intelligent deterministic offline fallback (never permanently cached so Gemini recovery works)
     const fallbackText = buildOfflineFallback();
-    if (cacheKey && !externalRateLimited) {
-      assistantResponseCache.set(cacheKey, fallbackText, "report");
-    }
     return {
       text: fallbackText,
       aborted: false,
@@ -506,6 +615,11 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
           : undefined,
       metrics: makeMetrics({
         path: "fallback",
+        responseSource: "fallback",
+        providerName: externalProviderName,
+        providerModel: externalProviderModel,
+        providerStatus: externalStatus,
+        fallbackReason: externalFallbackReason ?? `browser_model_${availability.state}`,
         availabilityMs: availability.durationMs,
         sessionInitMs: 0,
         contextMs,
@@ -563,6 +677,8 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
         errorKind: "aborted",
         metrics: makeMetrics({
           path: "fallback",
+          responseSource: "fallback",
+          fallbackReason: "aborted",
           availabilityMs: availability.durationMs,
           sessionInitMs: 0,
           contextMs,
@@ -588,6 +704,8 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
         errorKind: "timeout",
         metrics: makeMetrics({
           path: "fallback",
+          responseSource: "fallback",
+          fallbackReason: "browser_model_timeout",
           availabilityMs: availability.durationMs,
           sessionInitMs: 0,
           contextMs,
@@ -604,7 +722,7 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
     if (raceResult) {
       const finalText = raceResult.text.trim();
       if (cacheKey && finalText) {
-        assistantResponseCache.set(cacheKey, finalText, "model");
+        assistantResponseCache.set(cacheKey, finalText, "model", "browser-model");
       }
       return {
         text: finalText,
@@ -615,6 +733,7 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
             : undefined,
         metrics: makeMetrics({
           path: raceResult.streamed ? "model-stream" : "model-sync",
+          responseSource: "browser-model",
           availabilityMs: availability.durationMs,
           sessionInitMs: raceResult.sessionInitMs,
           contextMs,
@@ -636,6 +755,8 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
         errorKind: "aborted",
         metrics: makeMetrics({
           path: "fallback",
+          responseSource: "fallback",
+          fallbackReason: "aborted",
           availabilityMs: availability.durationMs,
           sessionInitMs: 0,
           contextMs,
@@ -660,6 +781,8 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
         errorKind: "generation_failed",
         metrics: makeMetrics({
           path: "model-stream",
+          responseSource: "browser-model",
+          fallbackReason: "stream_interrupted",
           availabilityMs: availability.durationMs,
           sessionInitMs: 0,
           contextMs,
@@ -686,6 +809,11 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
     errorKind: "generation_failed",
     metrics: makeMetrics({
       path: "fallback",
+      responseSource: "fallback",
+      providerName: externalProviderName,
+      providerModel: externalProviderModel,
+      providerStatus: externalStatus,
+      fallbackReason: externalFallbackReason ?? "browser_model_failed",
       availabilityMs: availability.durationMs,
       sessionInitMs: 0,
       contextMs,
