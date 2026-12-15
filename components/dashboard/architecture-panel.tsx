@@ -654,6 +654,7 @@ export function ArchitecturePanel({
 
       {view === "system" && (
         <SystemDiagramCanvas
+          key={`${system.repository}:${system.commitSha}`}
           system={system}
           selectedNodeId={selectedNodeId}
           onSelectNodeId={setSelectedNodeId}

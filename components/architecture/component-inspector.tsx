@@ -8,6 +8,7 @@ import {
   FolderOpen,
   GitFork,
   Layers,
+  Maximize2,
   MessageSquare,
   SearchCheck,
   Sparkles,
@@ -23,8 +24,11 @@ import type {
 interface ComponentInspectorProps {
   repository: string;
   commitSha: string;
-  component: ArchitectureComponentNode;
+  component: ArchitectureComponentNode | null;
   group?: ArchitectureGroup;
+  groupComponents?: ArchitectureComponentNode[];
+  isGroupCollapsed?: boolean;
+  onExpandGroup?: (groupId: string) => void;
   allNodes: ArchitectureComponentNode[];
   edges: ArchitectureComponentEdge[];
   highlightMode: "none" | "neighbors" | "upstream" | "downstream" | "path";
@@ -49,6 +53,9 @@ export function ComponentInspector({
   commitSha,
   component,
   group,
+  groupComponents = [],
+  isGroupCollapsed = false,
+  onExpandGroup,
   allNodes,
   edges,
   highlightMode,
@@ -60,6 +67,75 @@ export function ComponentInspector({
   onAskAi,
   onClose,
 }: ComponentInspectorProps) {
+  // Subsystem Group Inspector when a collapsed group card is selected
+  if (!component && group) {
+    return (
+      <aside className="arch-inspector" aria-label={`Inspector for ${group.label}`}>
+        <div className="arch-inspector-head">
+          <div className="arch-inspector-title-wrap">
+            <div className="arch-inspector-badges">
+              <span className={`arch-cat-pill cat-${group.category}`}>Subsystem</span>
+              <span className="arch-evidence-pill ev-verified">
+                {groupComponents.length} component{groupComponents.length === 1 ? "" : "s"}
+              </span>
+            </div>
+            <h3>{group.label}</h3>
+          </div>
+          <button
+            type="button"
+            className="arch-inspector-close"
+            onClick={onClose}
+            aria-label="Close subsystem inspector"
+            title="Close inspector"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        {group.description && <p className="arch-inspector-desc">{group.description}</p>}
+
+        {isGroupCollapsed && onExpandGroup && (
+          <div className="arch-inspector-actions">
+            <button
+              type="button"
+              className="arch-insp-btn primary"
+              onClick={() => onExpandGroup(group.id)}
+            >
+              <Maximize2 size={14} />
+              Expand subsystem
+            </button>
+          </div>
+        )}
+
+        <div className="arch-inspector-section">
+          <div className="arch-inspector-sec-head">
+            <Layers size={13} />
+            <span>Components in {group.label}</span>
+          </div>
+          <div className="arch-insp-rels">
+            {groupComponents.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="arch-insp-rel-btn"
+                onClick={() => onSelectNode(item.id)}
+              >
+                <span>{item.label}</span>
+                {item.files[0]?.path && (
+                  <span className="arch-insp-rel-label mono">
+                    {item.files[0].path.split("/").pop()}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+      </aside>
+    );
+  }
+
+  if (!component) return null;
+
   const incoming = edges.filter((e) => e.target === component.id);
   const outgoing = edges.filter((e) => e.source === component.id);
   const labelFor = (id: string) => allNodes.find((n) => n.id === id)?.label ?? id;
@@ -83,6 +159,7 @@ export function ComponentInspector({
           className="arch-inspector-close"
           onClick={onClose}
           aria-label="Close component inspector"
+          title="Close inspector"
         >
           <X size={16} />
         </button>
