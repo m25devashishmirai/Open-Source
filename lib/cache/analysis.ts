@@ -1,6 +1,6 @@
 import { getOrSet } from "@/lib/cache/memory";
 import { analyzeRepository, assertPublicRepository } from "@/lib/github/analyze";
-import { githubRequest, hasRequestGitHubToken } from "@/lib/github/client";
+import { getRequestTokenScope, githubRequest, hasRequestGitHubToken } from "@/lib/github/client";
 import type { RepositoryAnalysis, RepositoryMetadata } from "@/types";
 
 function configuredTtl(value: string | undefined, fallback: number): number {
@@ -33,16 +33,18 @@ function resolveAnalysisTtl(analysis: Omit<RepositoryAnalysis, "cache">): number
 export async function getAnalysis(repository: string): Promise<RepositoryAnalysis> {
   const normalized = repository.toLowerCase();
   const hasToken = hasRequestGitHubToken();
+  const scope = getRequestTokenScope();
 
   // When a user supplies a session token, verify public visibility with their token first
-  // so private repository metadata is never read from or written to the shared public cache.
+  // and isolate their results in a token-scoped cache partition so privileged data never
+  // enters the shared public cache or leaks across users.
   let verifiedMetadata: RepositoryMetadata | undefined;
   if (hasToken) {
     verifiedMetadata = await githubRequest<RepositoryMetadata>(`/repos/${repository}`);
     assertPublicRepository(verifiedMetadata);
   }
 
-  const analysisKey = `analysis:v3:${normalized}`;
+  const analysisKey = `analysis:v3:${scope}:${normalized}`;
   const cached = await getOrSet<Omit<RepositoryAnalysis, "cache">>(
     analysisKey,
     resolveAnalysisTtl,
@@ -50,7 +52,7 @@ export async function getAnalysis(repository: string): Promise<RepositoryAnalysi
       const metadata =
         verifiedMetadata ??
         (
-          await getOrSet<RepositoryMetadata>(`metadata:v2:${normalized}`, metadataTtl, async () => {
+          await getOrSet<RepositoryMetadata>(`metadata:v2:${scope}:${normalized}`, metadataTtl, async () => {
             const fetched = await githubRequest<RepositoryMetadata>(`/repos/${repository}`);
             assertPublicRepository(fetched);
             return fetched;

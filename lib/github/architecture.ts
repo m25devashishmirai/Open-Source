@@ -1,5 +1,6 @@
 import { getOrSet } from "@/lib/cache/memory";
-import { githubRequest } from "@/lib/github/client";
+import { assertPublicRepository } from "@/lib/github/analyze";
+import { getRequestTokenScope, githubRequest } from "@/lib/github/client";
 import type {
   ArchitectureEdge,
   ArchitectureImportEdge,
@@ -340,12 +341,13 @@ export async function getRepositoryArchitecture(
   repository: string,
   defaultBranchHint?: string,
 ): Promise<RepositoryArchitecture> {
-  const cacheKey = `arch:v2:${repository}`;
+  const scope = getRequestTokenScope();
+  const normalized = repository.toLowerCase();
+  const cacheKey = `arch:v3:${scope}:${normalized}`;
   const cached = await getOrSet(cacheKey, 3600, async () => {
-    const branch =
-      defaultBranchHint ||
-      (await githubRequest<RepositoryMetadata>(`/repos/${repository}`)).default_branch ||
-      "main";
+    const repoMetadata = await githubRequest<RepositoryMetadata>(`/repos/${repository}`);
+    assertPublicRepository(repoMetadata);
+    const branch = defaultBranchHint || repoMetadata.default_branch || "main";
 
     const tree = await githubRequest<GitTreeResponse>(
       `/repos/${repository}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
