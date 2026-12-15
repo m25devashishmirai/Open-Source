@@ -8,6 +8,8 @@ const metadata: RepositoryMetadata = {
   full_name: "new-owner/repo",
   html_url: "https://github.com/new-owner/repo",
   description: null,
+  private: false,
+  visibility: "public",
   stargazers_count: 100,
   forks_count: 20,
   watchers_count: 5,

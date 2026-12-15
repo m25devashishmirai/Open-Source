@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getAnalysis } from "@/lib/cache/analysis";
 import { clearMemoryCache, getMemoryCacheSize, getOrSet } from "@/lib/cache/memory";
-import { withGitHubToken } from "@/lib/github/client";
+import { getRepositoryArchitecture } from "@/lib/github/architecture";
+import { getRequestTokenScope, withGitHubToken } from "@/lib/github/client";
 
 describe("in-memory cache & database-free analysis", () => {
   beforeEach(() => {
@@ -86,5 +87,112 @@ describe("in-memory cache & database-free analysis", () => {
       withGitHubToken("ghp_user_token", () => getAnalysis("org/secret")),
     ).rejects.toMatchObject({ status: 403, kind: "forbidden" });
     expect(getMemoryCacheSize()).toBe(0);
+  });
+
+  it("rejects internal repositories and missing visibility metadata across analysis and architecture", async () => {
+    const baseRepo = {
+      id: 101,
+      name: "internal-repo",
+      full_name: "org/internal-repo",
+      html_url: "https://github.com/org/internal-repo",
+      description: null,
+      stargazers_count: 5,
+      forks_count: 1,
+      watchers_count: 5,
+      open_issues_count: 0,
+      language: "TypeScript",
+      license: null,
+      created_at: "2024-01-01T00:00:00Z",
+      updated_at: "2024-01-01T00:00:00Z",
+      default_branch: "main",
+      owner: { login: "org", avatar_url: "https://example.com/a.png", html_url: "https://github.com/org" },
+    };
+
+    // Internal visibility (even when private is false)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ ...baseRepo, private: false, visibility: "internal" }), {
+          status: 200,
+        }),
+      ),
+    );
+    await expect(
+      withGitHubToken("ghp_user_token", () => getAnalysis("org/internal-repo")),
+    ).rejects.toMatchObject({ status: 403, kind: "forbidden" });
+    await expect(getRepositoryArchitecture("org/internal-repo")).rejects.toMatchObject({
+      status: 403,
+      kind: "forbidden",
+    });
+    expect(getMemoryCacheSize()).toBe(0);
+
+    // Missing visibility / private fields
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(baseRepo), { status: 200 })),
+    );
+    await expect(getAnalysis("org/internal-repo")).rejects.toMatchObject({
+      status: 403,
+      kind: "forbidden",
+    });
+    expect(getMemoryCacheSize()).toBe(0);
+  });
+
+  it("isolates authenticated analysis caches across users and from anonymous public cache", async () => {
+    const publicRepo = {
+      id: 202,
+      name: "public-app",
+      full_name: "org/public-app",
+      html_url: "https://github.com/org/public-app",
+      description: null,
+      private: false,
+      visibility: "public",
+      stargazers_count: 100,
+      forks_count: 10,
+      watchers_count: 100,
+      open_issues_count: 0,
+      language: "TypeScript",
+      license: null,
+      created_at: "2024-01-01T00:00:00Z",
+      updated_at: "2024-01-01T00:00:00Z",
+      default_branch: "main",
+      owner: { login: "org", avatar_url: "https://example.com/a.png", html_url: "https://github.com/org" },
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/repos/org/public-app") {
+          return new Response(JSON.stringify(publicRepo), { status: 200 });
+        }
+        if (url.pathname.endsWith("/stats/participation")) {
+          return new Response(JSON.stringify({ owner: [1], all: [2] }), { status: 200 });
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      }),
+    );
+
+    const userAScope = withGitHubToken("ghp_user_a_secret", () => Promise.resolve(getRequestTokenScope()));
+    const userBScope = withGitHubToken("ghp_user_b_secret", () => Promise.resolve(getRequestTokenScope()));
+    expect(await userAScope).toMatch(/^auth:[a-f0-9]{16}$/);
+    expect(await userAScope).not.toContain("ghp_user_a_secret");
+    expect(await userAScope).not.toBe(await userBScope);
+    expect(getRequestTokenScope()).toBe("public");
+
+    // User A request is fresh and does NOT populate anonymous public cache
+    const resA1 = await withGitHubToken("ghp_user_a_secret", () => getAnalysis("org/public-app"));
+    expect(resA1.cache.source).toBe("fresh");
+
+    const anonRes = await getAnalysis("org/public-app");
+    expect(anonRes.cache.source).toBe("fresh");
+
+    // User B request is also fresh (isolated from User A and anonymous)
+    const resB1 = await withGitHubToken("ghp_user_b_secret", () => getAnalysis("org/public-app"));
+    expect(resB1.cache.source).toBe("fresh");
+
+    // Repeat User A request hits User A's own isolated cache
+    const resA2 = await withGitHubToken("ghp_user_a_secret", () => getAnalysis("org/public-app"));
+    expect(resA2.cache.source).toBe("memory");
   });
 });
