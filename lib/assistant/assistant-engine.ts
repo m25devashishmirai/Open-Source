@@ -1,4 +1,11 @@
-import type { HealthScore, RepositoryAnalysis, RepositoryArchitecture } from "@/types";
+import type {
+  HealthScore,
+  IssueComment,
+  IssueDetail,
+  IssueSummary,
+  RepositoryAnalysis,
+  RepositoryArchitecture,
+} from "@/types";
 import {
   buildQuestionContext,
   estimateTokens,
@@ -8,6 +15,15 @@ import {
 import { normalizeConversationTurns } from "./conversation";
 import { buildInstantConversationalResponse } from "./instant-responses";
 import { classifyIntent, type AssistantIntent } from "./intent-classifier";
+import {
+  buildIndividualIssueFallback,
+  fetchIssueCandidates,
+  fetchIssueDiscussionContext,
+  formatIssueDiscoveryFallback,
+  isIssueDiscoveryQuestion,
+  parseIssueDiscoverySpec,
+  resolveOrdinalIssue,
+} from "./issue-intelligence";
 import { assistantModelManager } from "./model-manager";
 import {
   buildContextualFollowUpFallback,
@@ -59,6 +75,7 @@ export interface AskAssistantResult {
   text: string;
   aborted: boolean;
   verdict?: DecisionVerdict;
+  recommendedIssues?: IssueSummary[];
   errorKind?:
     | "aborted"
     | "timeout"
@@ -77,6 +94,8 @@ export interface AskAssistantParams {
   authScope?: string;
   architecture?: RepositoryArchitecture | null;
   comparedSummaries?: ComparisonSummaryInput[];
+  attachedIssue?: IssueDetail | null;
+  recommendedIssues?: IssueSummary[];
   recentTurns?: ConversationTurn[];
   signal: AbortSignal;
   slowInitFallbackMs?: number;
@@ -234,6 +253,8 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
     authScope = "public",
     architecture = null,
     comparedSummaries,
+    attachedIssue = null,
+    recommendedIssues = [],
     recentTurns = [],
     signal,
     slowInitFallbackMs = DEFAULT_SLOW_INIT_FALLBACK_MS,
@@ -274,9 +295,65 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
     return built;
   };
 
+  // Resolve optional issue discovery or individual issue context before building prompt
+  let activeIssueDetail: IssueDetail | null = attachedIssue;
+  let activeIssueComments: IssueComment[] = [];
+  let discoveredIssues: IssueSummary[] = [];
+  let discoveryScopeNote = "";
+
+  if (analysis && health) {
+    if (!activeIssueDetail && recommendedIssues.length > 0) {
+      const referenced = resolveOrdinalIssue(classified.questionText, recommendedIssues);
+      if (referenced) {
+        const fetched = await fetchIssueDiscussionContext(
+          analysis.repository.full_name,
+          referenced.number,
+          signal,
+        ).catch(() => ({ detail: null, comments: [] }));
+        activeIssueDetail = fetched.detail ?? { ...referenced, body: referenced.bodyPreview, linkedPulls: [] };
+        activeIssueComments = fetched.comments;
+      }
+    } else if (activeIssueDetail && activeIssueDetail.commentsCount > 0) {
+      const fetched = await fetchIssueDiscussionContext(
+        analysis.repository.full_name,
+        activeIssueDetail.number,
+        signal,
+      ).catch(() => ({ detail: null, comments: [] }));
+      if (fetched.detail) activeIssueDetail = fetched.detail;
+      activeIssueComments = fetched.comments;
+    }
+
+    if (!activeIssueDetail && isIssueDiscoveryQuestion(classified.questionText)) {
+      const spec = parseIssueDiscoverySpec(classified.questionText);
+      const discovery = await fetchIssueCandidates(
+        analysis.repository.full_name,
+        spec,
+        signal,
+      ).catch(() => ({ items: [] as IssueSummary[], scopeNote: "" }));
+      discoveredIssues = discovery.items;
+      discoveryScopeNote = discovery.scopeNote;
+    }
+  }
+
   const buildOfflineFallback = () => {
     if (!analysis || !health) {
       return "Select or analyze a GitHub repository first so I can answer using its Pulse report.";
+    }
+    if (activeIssueDetail) {
+      return buildIndividualIssueFallback(
+        classified.questionText,
+        analysis.repository.full_name,
+        activeIssueDetail,
+        activeIssueComments,
+        architecture,
+      );
+    }
+    if (discoveredIssues.length > 0 || isIssueDiscoveryQuestion(classified.questionText)) {
+      return formatIssueDiscoveryFallback(
+        analysis.repository.full_name,
+        discoveredIssues,
+        discoveryScopeNote,
+      );
     }
     if (classified.intent === "follow_up") {
       return buildContextualFollowUpFallback(
@@ -433,6 +510,10 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
       recentTurns,
       architecture,
       comparedSummaries,
+      attachedIssue: activeIssueDetail,
+      issueComments: activeIssueComments,
+      issueCandidates: discoveredIssues,
+      issueScopeNote: discoveryScopeNote,
     });
 
   // Tier 3: External Server-Side AI Provider (/api/assistant)
@@ -487,6 +568,7 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
         return {
           text: finalText,
           aborted: false,
+          recommendedIssues: discoveredIssues.length > 0 ? discoveredIssues : undefined,
           verdict:
             classified.intent === "decision_recommendation"
               ? extractVerdictBadge(finalText)
@@ -604,6 +686,7 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
     return {
       text: fallbackText,
       aborted: false,
+      recommendedIssues: discoveredIssues.length > 0 ? discoveredIssues : undefined,
       verdict:
         classified.intent === "decision_recommendation"
           ? extractVerdictBadge(fallbackText)

@@ -1,4 +1,11 @@
-import type { HealthScore, RepositoryAnalysis, RepositoryArchitecture } from "@/types";
+import type {
+  HealthScore,
+  IssueComment,
+  IssueDetail,
+  IssueSummary,
+  RepositoryAnalysis,
+  RepositoryArchitecture,
+} from "@/types";
 import { normalizeConversationTurns, type ConversationTurn } from "./conversation";
 import type { AssistantIntent } from "./intent-classifier";
 
@@ -50,6 +57,10 @@ export function buildQuestionContext(params: {
   recentTurns: ConversationTurn[];
   architecture?: RepositoryArchitecture | null;
   comparedSummaries?: ComparisonSummaryInput[];
+  attachedIssue?: IssueDetail | null;
+  issueComments?: IssueComment[];
+  issueCandidates?: IssueSummary[];
+  issueScopeNote?: string;
 }): {
   prompt: string;
   contextJson: string;
@@ -58,7 +69,18 @@ export function buildQuestionContext(params: {
   approxInputTokens: number;
 } {
   const start = typeof performance !== "undefined" ? performance.now() : Date.now();
-  const { question, analysis, health, recentTurns, architecture, comparedSummaries } = params;
+  const {
+    question,
+    analysis,
+    health,
+    recentTurns,
+    architecture,
+    comparedSummaries,
+    attachedIssue,
+    issueComments,
+    issueCandidates,
+    issueScopeNote,
+  } = params;
   const q = question.toLowerCase();
 
   const wantsIssues = /\b(issues?|responses?|reply|replies|close|closing|unanswered|prs?|pulls?|merg(e|ing)|beginner|good\s+first)\b/.test(q);
@@ -154,6 +176,47 @@ export function buildQuestionContext(params: {
 
   if (wantsCompare && comparedSummaries && comparedSummaries.length > 1) {
     scopedContext.comparison = comparedSummaries.slice(0, 3);
+  }
+
+  if (attachedIssue) {
+    scopedContext.attachedIssue = {
+      number: attachedIssue.number,
+      title: sanitizeUntrustedText(attachedIssue.title, 180),
+      state: attachedIssue.state,
+      labels: attachedIssue.labels.slice(0, 6).map((l) => l.name),
+      assignees: attachedIssue.assignees.map((a) => a.login),
+      commentsCount: attachedIssue.commentsCount,
+      linkedPulls: attachedIssue.linkedPulls.slice(0, 4).map((p) => ({
+        number: p.number,
+        state: p.merged ? "merged" : p.state,
+        title: sanitizeUntrustedText(p.title, 100),
+      })),
+      body: sanitizeUntrustedText(attachedIssue.body, 700),
+      pulseLink: `/dashboard/issues?repo=${encodeURIComponent(analysis.repository.full_name)}&issue=${attachedIssue.number}`,
+    };
+    if (issueComments && issueComments.length > 0) {
+      scopedContext.issueComments = issueComments.slice(0, 8).map((c) => ({
+        author: c.author?.login ?? "unknown",
+        role: c.authorAssociation,
+        body: sanitizeUntrustedText(c.body, 200),
+      }));
+    }
+  }
+
+  if (issueCandidates && issueCandidates.length > 0) {
+    scopedContext.issueDiscovery = {
+      scopeNote: issueScopeNote,
+      candidates: issueCandidates.slice(0, 8).map((i) => ({
+        number: i.number,
+        title: sanitizeUntrustedText(i.title, 140),
+        state: i.state,
+        labels: i.labels.slice(0, 4).map((l) => l.name),
+        assignees: i.assignees.map((a) => a.login),
+        commentsCount: i.commentsCount,
+        createdAt: i.createdAt.slice(0, 10),
+        pulseLink: `/dashboard/issues?repo=${encodeURIComponent(analysis.repository.full_name)}&issue=${i.number}`,
+      })),
+    };
   }
 
   const normalizedHistory = normalizeConversationTurns(recentTurns);

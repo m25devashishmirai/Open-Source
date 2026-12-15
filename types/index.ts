@@ -1,3 +1,5 @@
+export * from "./issues";
+
 export interface RepositoryMetadata {
   id: number;
   name: string;
@@ -6,6 +8,7 @@ export interface RepositoryMetadata {
   description: string | null;
   private?: boolean;
   visibility?: string;
+  has_issues?: boolean;
   stargazers_count: number;
   forks_count: number;
   watchers_count: number;

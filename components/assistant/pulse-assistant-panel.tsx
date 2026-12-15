@@ -28,7 +28,7 @@ import { AssistantMarkdown } from "@/components/assistant/assistant-markdown";
 import { AssistantWave, type AssistantWaveState } from "@/components/assistant/assistant-wave";
 import type { ResponseSource } from "@/lib/assistant/assistant-engine";
 import type { DecisionVerdict } from "@/lib/assistant/recommendation-engine";
-import type { HealthScore, RepositoryAnalysis } from "@/types";
+import type { HealthScore, IssueDetail, RepositoryAnalysis } from "@/types";
 
 export interface AssistantMessage {
   id: string;
@@ -55,6 +55,8 @@ interface PulseAssistantPanelProps {
   busy: boolean;
   statusLabel: string;
   waveState: AssistantWaveState;
+  attachedIssue?: IssueDetail | null;
+  onClearAttachedIssue?: () => void;
   onSubmit: (question?: string) => void;
   onStop: () => void;
   onRegenerate: () => void;
@@ -122,6 +124,8 @@ export function PulseAssistantPanel({
   busy,
   statusLabel,
   waveState,
+  attachedIssue,
+  onClearAttachedIssue,
   onSubmit,
   onStop,
   onRegenerate,
@@ -381,6 +385,24 @@ export function PulseAssistantPanel({
           onSubmit();
         }}
       >
+        {attachedIssue && (
+          <div className="ai-attached-issue-chip" role="status">
+            <span className="ai-attached-issue-label" title={attachedIssue.title}>
+              #{attachedIssue.number} · Issue attached
+            </span>
+            {onClearAttachedIssue && (
+              <button
+                type="button"
+                className="ai-attached-issue-clear"
+                onClick={onClearAttachedIssue}
+                aria-label={`Remove attached issue #${attachedIssue.number}`}
+                title="Remove issue context"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+        )}
         <textarea
           ref={textareaRef}
           rows={1}
