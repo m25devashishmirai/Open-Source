@@ -4,7 +4,30 @@ import { createHash } from "node:crypto";
 const API_BASE = "https://api.github.com";
 const RETRIES = 2;
 const REQUEST_DEADLINE_MS = 12_000;
+const MAX_ETAG_ENTRIES = 120;
 const requestTokenStore = new AsyncLocalStorage<string | undefined>();
+const rateLimitStore = new AsyncLocalStorage<GitHubRateLimitMeta>();
+const etagCache = new Map<string, { etag: string; data: unknown }>();
+
+export function clearGitHubEtagCache(): void {
+  etagCache.clear();
+}
+
+function recordRateLimit(meta: GitHubRateLimitMeta): void {
+  const store = rateLimitStore.getStore();
+  if (!store) return;
+  if (meta.limit !== null) store.limit = meta.limit;
+  if (meta.remaining !== null) store.remaining = meta.remaining;
+  if (meta.resetAt !== null) store.resetAt = meta.resetAt;
+}
+
+export async function withRateLimitTracking<T>(
+  fn: () => Promise<T>,
+): Promise<{ result: T; rateLimit: GitHubRateLimitMeta }> {
+  const tracker: GitHubRateLimitMeta = { limit: null, remaining: null, resetAt: null };
+  const result = await rateLimitStore.run(tracker, fn);
+  return { result, rateLimit: tracker };
+}
 
 export function withGitHubToken<T>(token: string | undefined, fn: () => Promise<T>): Promise<T> {
   const clean = token?.trim();
@@ -104,6 +127,8 @@ export async function githubRequestOutcome<T>(path: string): Promise<GitHubFetch
     }
 
     const token = requestTokenStore.getStore() ?? process.env.GITHUB_TOKEN;
+    const etagKey = `${getRequestTokenScope()}::${path}`;
+    const cachedEtag = etagCache.get(etagKey);
     let response: Response;
     try {
       response = await fetch(`${API_BASE}${path}`, {
@@ -111,6 +136,7 @@ export async function githubRequestOutcome<T>(path: string): Promise<GitHubFetch
           Accept: "application/vnd.github+json",
           "X-GitHub-Api-Version": "2022-11-28",
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(cachedEtag ? { "If-None-Match": cachedEtag.etag } : {}),
         },
         signal: AbortSignal.timeout(Math.min(REQUEST_DEADLINE_MS, remainingBudgetMs)),
         cache: "no-store",
@@ -133,17 +159,25 @@ export async function githubRequestOutcome<T>(path: string): Promise<GitHubFetch
     }
 
     const rateLimit = parseRateLimitHeaders(response.headers);
+    recordRateLimit(rateLimit);
     const retryAfterHeader = response.headers.get("retry-after");
     const retrySeconds = retryAfterHeader !== null ? Number(retryAfterHeader) : NaN;
     const validRetrySeconds = Number.isFinite(retrySeconds) && retrySeconds > 0 ? retrySeconds : null;
+
+    if (response.status === 304 && cachedEtag) {
+      etagCache.delete(etagKey);
+      etagCache.set(etagKey, cachedEtag);
+      return { kind: "ok", data: cachedEtag.data as T, rateLimit };
+    }
 
     if (response.status === 204) {
       return { kind: "empty", rateLimit };
     }
 
     if (response.status === 202) {
-      const delay = validRetrySeconds ? validRetrySeconds * 1000 : backoffWithJitter(attempt);
-      if (attempt < RETRIES && Date.now() + delay < deadline) {
+      // Avoid polling pending GitHub stats endpoints aggressively
+      const delay = validRetrySeconds ? Math.min(validRetrySeconds * 1000, 1_500) : backoffWithJitter(attempt);
+      if (attempt === 0 && Date.now() + delay < deadline) {
         await wait(delay);
         continue;
       }
@@ -151,19 +185,35 @@ export async function githubRequestOutcome<T>(path: string): Promise<GitHubFetch
     }
 
     if (response.ok) {
+      const etag = response.headers.get("etag")?.trim();
+      const saveEtag = (parsed: T) => {
+        if (!etag) return;
+        if (etagCache.has(etagKey)) {
+          etagCache.delete(etagKey);
+        } else if (etagCache.size >= MAX_ETAG_ENTRIES) {
+          const oldest = etagCache.keys().next().value;
+          if (oldest !== undefined) etagCache.delete(oldest);
+        }
+        etagCache.set(etagKey, { etag, data: parsed });
+      };
+
       const rawText = typeof response.text === "function" ? await response.text() : undefined;
       if (rawText !== undefined) {
         if (!rawText.trim()) {
           return { kind: "empty", rateLimit };
         }
         try {
-          return { kind: "ok", data: JSON.parse(rawText) as T, rateLimit };
+          const parsed = JSON.parse(rawText) as T;
+          saveEtag(parsed);
+          return { kind: "ok", data: parsed, rateLimit };
         } catch {
           throw new GitHubApiError("GitHub returned an invalid JSON response.", 502, null, "invalid");
         }
       }
       try {
-        return { kind: "ok", data: (await response.json()) as T, rateLimit };
+        const parsed = (await response.json()) as T;
+        saveEtag(parsed);
+        return { kind: "ok", data: parsed, rateLimit };
       } catch {
         throw new GitHubApiError("GitHub returned an invalid JSON response.", 502, null, "invalid");
       }

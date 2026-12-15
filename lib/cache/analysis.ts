@@ -1,4 +1,4 @@
-import { getOrSet } from "@/lib/cache/memory";
+import { deleteMemoryCacheKey, getOrSet } from "@/lib/cache/memory";
 import { analyzeRepository, assertPublicRepository } from "@/lib/github/analyze";
 import { getRequestTokenScope, githubRequest, hasRequestGitHubToken } from "@/lib/github/client";
 import type { RepositoryAnalysis, RepositoryMetadata } from "@/types";
@@ -30,7 +30,10 @@ function resolveAnalysisTtl(analysis: Omit<RepositoryAnalysis, "cache">): number
  * Retrieves a public repository analysis using bounded, instance-local in-memory caching.
  * Authenticated requests verify public repository visibility before sharing or caching results.
  */
-export async function getAnalysis(repository: string): Promise<RepositoryAnalysis> {
+export async function getAnalysis(
+  repository: string,
+  options?: { forceRefresh?: boolean },
+): Promise<RepositoryAnalysis> {
   const normalized = repository.toLowerCase();
   const hasToken = hasRequestGitHubToken();
   const scope = getRequestTokenScope();
@@ -45,6 +48,12 @@ export async function getAnalysis(repository: string): Promise<RepositoryAnalysi
   }
 
   const analysisKey = `analysis:v3:${scope}:${normalized}`;
+  const metadataKey = `metadata:v2:${scope}:${normalized}`;
+  if (options?.forceRefresh) {
+    deleteMemoryCacheKey(analysisKey);
+    deleteMemoryCacheKey(metadataKey);
+  }
+
   const cached = await getOrSet<Omit<RepositoryAnalysis, "cache">>(
     analysisKey,
     resolveAnalysisTtl,
@@ -52,7 +61,7 @@ export async function getAnalysis(repository: string): Promise<RepositoryAnalysi
       const metadata =
         verifiedMetadata ??
         (
-          await getOrSet<RepositoryMetadata>(`metadata:v2:${scope}:${normalized}`, metadataTtl, async () => {
+          await getOrSet<RepositoryMetadata>(metadataKey, metadataTtl, async () => {
             const fetched = await githubRequest<RepositoryMetadata>(`/repos/${repository}`);
             assertPublicRepository(fetched);
             return fetched;

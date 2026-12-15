@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  clearGitHubEtagCache,
   githubPaginate,
   githubPaginateOutcome,
   githubRequest,
@@ -128,5 +129,44 @@ describe("GitHub REST client", () => {
     await githubRequest("/repos/acme/app");
     const unscopedHeaders = fetchMock.mock.calls[1][1]?.headers as Record<string, string>;
     expect(unscopedHeaders.Authorization).toBeUndefined();
+  });
+
+  it("caches ETags per token scope and serves 304 Not Modified without re-downloading", async () => {
+    clearGitHubEtagCache();
+    let call = 0;
+    const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
+      call += 1;
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (call === 1) {
+        expect(headers["If-None-Match"]).toBeUndefined();
+        return new Response(JSON.stringify({ stargazers_count: 42 }), {
+          status: 200,
+          headers: { ETag: '"v1-etag"' },
+        });
+      }
+      if (call === 2) {
+        expect(headers["If-None-Match"]).toBe('"v1-etag"');
+        return new Response(null, { status: 304 });
+      }
+      // Authenticated scope must NOT reuse public ETag
+      expect(headers["If-None-Match"]).toBeUndefined();
+      return new Response(JSON.stringify({ stargazers_count: 99 }), {
+        status: 200,
+        headers: { ETag: '"auth-etag"' },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = await githubRequest<{ stargazers_count: number }>("/repos/acme/etag-repo");
+    expect(first.stargazers_count).toBe(42);
+
+    const second = await githubRequest<{ stargazers_count: number }>("/repos/acme/etag-repo");
+    expect(second.stargazers_count).toBe(42);
+
+    const authed = await withGitHubToken("ghp_etag_isolated", () =>
+      githubRequest<{ stargazers_count: number }>("/repos/acme/etag-repo"),
+    );
+    expect(authed.stargazers_count).toBe(99);
+    clearGitHubEtagCache();
   });
 });

@@ -1,10 +1,15 @@
 "use client";
 
 import { Sparkles } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useCallback, useRef, useState } from "react";
-import { PulseAssistantPanel } from "@/components/assistant/pulse-assistant-panel";
 import { usePulse } from "@/components/shared/pulse-provider";
 import type { HealthScore, RepositoryAnalysis } from "@/types";
+
+const PulseAssistantPanel = dynamic(
+  () => import("@/components/assistant/pulse-assistant-panel").then((m) => m.PulseAssistantPanel),
+  { ssr: false },
+);
 
 export function FloatingAssistant({
   analysis,

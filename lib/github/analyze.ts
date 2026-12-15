@@ -128,7 +128,7 @@ function trendFor<T>(
 const ISSUE_RESPONSE_SAMPLE_SIZE = 10;
 const ISSUE_COMMENT_PAGE_SIZE = 100;
 const ISSUE_COMMENT_MAX_PAGES = 1;
-const ISSUE_COMMENT_CONCURRENCY = 4;
+const ISSUE_COMMENT_CONCURRENCY = 6;
 
 type IssueResponseOutcome =
   | { kind: "replied"; hours: number }
@@ -139,6 +139,10 @@ async function firstHumanIssueResponse(
   repository: string,
   issue: GitHubIssue,
 ): Promise<IssueResponseOutcome> {
+  // Skip extra HTTP call when GitHub already reports 0 comments on the issue
+  if (issue.comments === 0) {
+    return { kind: "no-reply" };
+  }
   const author = issue.user?.login?.toLowerCase();
   for (let page = 1; page <= ISSUE_COMMENT_MAX_PAGES; page += 1) {
     let comments: GitHubComment[];
@@ -200,7 +204,22 @@ export async function analyzeRepository(
   if (!metadata) throw new Error("Repository metadata was unavailable.");
   assertPublicRepository(metadata);
 
-  const [weeklyRes, participationRes, contributorsRes, releasesRes, issueRes, pullsRes, commitsRes] =
+  // Start issue comment sampling immediately once /issues resolves,
+  // running concurrently with the remaining 6 repository endpoints.
+  const issueWithResponsesPromise = optionalPaginated<GitHubIssue>(() =>
+    githubPaginateOutcome<GitHubIssue>(
+      safePath(repository, "/issues?state=all&sort=updated&direction=desc"),
+      1,
+    ),
+  ).then(async (issueRes) => {
+    const issues = (issueRes.data ?? []).filter((issue) => !issue.pull_request);
+    const responseOutcomes = issueRes.data
+      ? await sampleIssueResponses(metadata.full_name, issues)
+      : [];
+    return { issueRes, issues, responseOutcomes };
+  });
+
+  const [weeklyRes, participationRes, contributorsRes, releasesRes, issueBundle, pullsRes, commitsRes] =
     await Promise.all([
       optionalPaginated<WeeklyActivity>(() =>
         githubPaginateOutcome<WeeklyActivity>(safePath(repository, "/stats/commit_activity")),
@@ -214,12 +233,7 @@ export async function analyzeRepository(
       optionalPaginated<Release>(() =>
         githubPaginateOutcome<Release>(safePath(repository, "/releases"), 1),
       ),
-      optionalPaginated<GitHubIssue>(() =>
-        githubPaginateOutcome<GitHubIssue>(
-          safePath(repository, "/issues?state=all&sort=updated&direction=desc"),
-          1,
-        ),
-      ),
+      issueWithResponsesPromise,
       optionalPaginated<GitHubPull>(() =>
         githubPaginateOutcome<GitHubPull>(
           safePath(repository, "/pulls?state=all&sort=updated&direction=desc"),
@@ -235,13 +249,10 @@ export async function analyzeRepository(
   const participation = participationRes.data;
   const contributors = contributorsRes.data;
   const releases = releasesRes.data;
+  const { issueRes, issues, responseOutcomes } = issueBundle;
   const issueRows = issueRes.data;
   const pulls = pullsRes.data;
   const commits = commitsRes.data;
-  const issues = (issueRows ?? []).filter((issue) => !issue.pull_request);
-  const responseOutcomes = issueRows
-    ? await sampleIssueResponses(metadata.full_name, issues)
-    : [];
   const firstResponses = responseOutcomes.flatMap((outcome) =>
     outcome.kind === "replied" ? [outcome.hours] : [],
   );

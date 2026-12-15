@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAnalysis } from "@/lib/cache/analysis";
-import { GitHubApiError, withGitHubToken } from "@/lib/github/client";
+import { GitHubApiError, withGitHubToken, withRateLimitTracking } from "@/lib/github/client";
 import { parseRepositoryInput } from "@/lib/validation/repository";
 
 export const runtime = "nodejs";
@@ -21,7 +21,20 @@ export async function GET(
     const { repository: parts } = await context.params;
     const repository = parseRepositoryInput(parts.join("/"));
     const token = sanitizeTokenHeader(request.headers.get("x-github-token"));
-    return NextResponse.json(await withGitHubToken(token, () => getAnalysis(repository)));
+    const forceRefresh = new URL(request.url).searchParams.get("refresh") === "1";
+
+    const { result, rateLimit } = await withRateLimitTracking(() =>
+      withGitHubToken(token, () => getAnalysis(repository, { forceRefresh })),
+    );
+
+    const headers: Record<string, string> = {
+      "x-pulse-cache": result.cache?.source ?? "fresh",
+    };
+    if (rateLimit.limit !== null) headers["x-ratelimit-limit"] = String(rateLimit.limit);
+    if (rateLimit.remaining !== null) headers["x-ratelimit-remaining"] = String(rateLimit.remaining);
+    if (rateLimit.resetAt !== null) headers["x-ratelimit-reset"] = String(Math.floor(rateLimit.resetAt / 1000));
+
+    return NextResponse.json(result, { headers });
   } catch (error) {
     if (error instanceof GitHubApiError) {
       return NextResponse.json(

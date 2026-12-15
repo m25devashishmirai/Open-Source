@@ -1,5 +1,5 @@
 import { Minus, Plus, RotateCcw } from "lucide-react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ArchitectureLayerId, RepositoryArchitecture } from "@/types";
 
 const initialYaw = -22;
@@ -14,33 +14,53 @@ export function SpatialArchitecture({ architecture, onSelect }: {
   const [activePath, setActivePath] = useState("/");
   const drag = useRef<{ x: number; yaw: number; moved: boolean } | null>(null);
   const radians = yaw * Math.PI / 180;
-  const entries = architecture.nodes.flatMap((layer) => layer.directories.map((directory) => ({
-    ...directory, layer: layer.id,
-  })));
-  const roots = architecture.topDirectories.map((directory) => ({
-    ...directory,
-    layer: entries.find((entry) => entry.name.split("/")[0] === directory.name)?.layer,
-  }));
-  const directories = [...new Map([...roots, ...entries].map((directory) => [directory.name, directory])).values()];
-  const branches = directories.filter((directory) => filter === "all" || directory.layer === filter)
-    .sort((a, b) => a.name.split("/").length - b.name.split("/").length).slice(0, 12);
-  const points = [{ path: "/", x: 320, y: 215, scale: 1.15, parent: "", layer: undefined, count: architecture.totalFiles },
-    ...branches.map((directory, index) => {
-      const angle = index * Math.PI * (3 - Math.sqrt(5)) - 0.9;
-      const radius = 104 + (index % 3) * 45;
-      const x = Math.cos(angle) * radius;
-      const z = Math.sin(angle) * radius;
-      const depth = x * Math.sin(radians) + z * Math.cos(radians);
-      const scale = 520 / (520 - depth);
-      const parent = branches.find((branch) => branch.name === directory.name.split("/").slice(0, -1).join("/"));
-      return {
-        path: directory.name, parent: parent?.name ?? "/", layer: directory.layer, count: directory.count,
-        x: 320 + (x * Math.cos(radians) - z * Math.sin(radians)) * scale * zoom,
-        y: 215 + ((index % 2 ? 40 : -38) + depth * 0.59) * scale * zoom,
-        scale,
-      };
-    }),
-  ];
+
+  const branches = useMemo(() => {
+    const entries = architecture.nodes.flatMap((layer) =>
+      layer.directories.map((directory) => ({
+        ...directory,
+        layer: layer.id,
+      })),
+    );
+    const roots = architecture.topDirectories.map((directory) => ({
+      ...directory,
+      layer: entries.find((entry) => entry.name.split("/")[0] === directory.name)?.layer,
+    }));
+    const directories = [
+      ...new Map([...roots, ...entries].map((directory) => [directory.name, directory])).values(),
+    ];
+    return directories
+      .filter((directory) => filter === "all" || directory.layer === filter)
+      .sort((a, b) => a.name.split("/").length - b.name.split("/").length)
+      .slice(0, 12);
+  }, [architecture.nodes, architecture.topDirectories, filter]);
+
+  const points = useMemo(
+    () => [
+      { path: "/", x: 320, y: 215, scale: 1.15, parent: "", layer: undefined, count: architecture.totalFiles },
+      ...branches.map((directory, index) => {
+        const angle = index * Math.PI * (3 - Math.sqrt(5)) - 0.9;
+        const radius = 104 + (index % 3) * 45;
+        const x = Math.cos(angle) * radius;
+        const z = Math.sin(angle) * radius;
+        const depth = x * Math.sin(radians) + z * Math.cos(radians);
+        const scale = 520 / (520 - depth);
+        const parent = branches.find(
+          (branch) => branch.name === directory.name.split("/").slice(0, -1).join("/"),
+        );
+        return {
+          path: directory.name,
+          parent: parent?.name ?? "/",
+          layer: directory.layer,
+          count: directory.count,
+          x: 320 + (x * Math.cos(radians) - z * Math.sin(radians)) * scale * zoom,
+          y: 215 + ((index % 2 ? 40 : -38) + depth * 0.59) * scale * zoom,
+          scale,
+        };
+      }),
+    ],
+    [architecture.totalFiles, branches, radians, zoom],
+  );
   const active = points.find((point) => point.path === activePath) ?? points[0];
   const choose = (point: typeof active) => {
     setActivePath(point.path);
