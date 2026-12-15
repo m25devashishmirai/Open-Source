@@ -3,9 +3,11 @@ import type {
   IssueComment,
   IssueCommentsResponse,
   IssueDetail,
+  IssueSourceContext,
   IssueSummary,
   RepositoryArchitecture,
 } from "@/types";
+import type { IssueSolverIntent } from "./intent-classifier";
 
 export interface IssueDiscoverySpec {
   limit: number;
@@ -203,6 +205,54 @@ export function alignRecommendedOrder(
   return ordered;
 }
 
+export function cleanIssueTemplate(rawBody: string): string {
+  if (!rawBody) return "";
+  return rawBody
+    .replace(/\r\n/g, "\n")
+    .replace(/<details>[\s\S]*?<\/details>/gi, "")
+    .replace(/<\/?(summary|details|br|hr)\s*\/?>/gi, "\n")
+    .replace(/^###\s*(What kind of issue is this\?|React version|Link to repro|How often does this bug happen\?|Is this a regression\?)\s*$/gim, "")
+    .replace(/^\s*-\s*\[[ xX]\]\s+.*$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export async function fetchIssueSourceContextClient(
+  repository: string,
+  detail: IssueDetail,
+  comments: ReadonlyArray<IssueComment>,
+  signal: AbortSignal,
+): Promise<IssueSourceContext | null> {
+  if (typeof fetch !== "function" || typeof window === "undefined") {
+    return null;
+  }
+  try {
+    const token = getSessionGitHubToken();
+    const issueText = [
+      detail.title,
+      cleanIssueTemplate(detail.body).slice(0, 3000),
+      ...comments.slice(0, 5).map((c) => c.body.slice(0, 300)),
+    ].join("\n\n");
+    const res = await fetch("/api/issues/source", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { "x-github-token": token } : {}),
+      },
+      body: JSON.stringify({
+        repository,
+        issueText,
+        linkedPullNumbers: detail.linkedPulls.map((p) => p.number),
+      }),
+      signal,
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as IssueSourceContext;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchIssueDiscussionContext(
   repository: string,
   issueNumber: number,
@@ -304,14 +354,72 @@ export function buildIndividualIssueFallback(
   detail: IssueDetail,
   comments: ReadonlyArray<IssueComment>,
   architecture?: RepositoryArchitecture | null,
+  solverIntent?: IssueSolverIntent,
+  sourceContext?: IssueSourceContext | null,
 ): string {
   const q = question.toLowerCase();
+  const cleanedBody = cleanIssueTemplate(detail.body);
   const maintainerComments = comments.filter(
     (c) =>
       c.authorAssociation === "OWNER" ||
       c.authorAssociation === "MEMBER" ||
       c.authorAssociation === "COLLABORATOR",
   );
+
+  if (solverIntent === "prepare_pr" || /\bprepare\s+(a\s+)?(pull\s+request|pr)\b/.test(q)) {
+    const touched =
+      sourceContext?.files.length
+        ? sourceContext.files.map((f) => `- \`${f.path}\``).join("\n")
+        : "- *(Add the modified file paths here)*";
+    const testCmd = sourceContext?.testCommandHint ?? "Run the repository's test suite";
+    return [
+      `Here is a pull request description template for **#${detail.number}** in **${repository}**:`,
+      "```markdown",
+      `## Summary\nFixes #${detail.number} (${detail.title}).\n\n## Changes\n${touched}\n\n## Verification\n- Ran \`${testCmd}\``,
+      "```",
+    ].join("\n\n");
+  }
+
+  if (solverIntent === "how_to_run_tests") {
+    return sourceContext?.testCommandHint
+      ? `Based on the repository manifest at \`${sourceContext.commitSha.slice(0, 7)}\`, run: \`${sourceContext.testCommandHint}\`.`
+      : `Inspect the root manifest (\`package.json\`, \`pyproject.toml\`, \`Cargo.toml\`, or \`go.mod\`) in **${repository}** to confirm the exact test command before running tests.`;
+  }
+
+  if (solverIntent === "find_relevant_files" || solverIntent === "explain_existing_code") {
+    if (sourceContext && sourceContext.files.length > 0) {
+      const fileList = sourceContext.files
+        .map(
+          (f) =>
+            `- [\`${f.path}\`](${f.githubUrl}) (L${f.startLine}–L${f.endLine}, ${f.matchReason})`,
+        )
+        .join("\n");
+      const first = sourceContext.files[0];
+      return [
+        `**Verified source files at \`${sourceContext.commitSha.slice(0, 7)}\`:**\n${fileList}`,
+        `**Relevant excerpt from \`${first.path}\`:**\n\`\`\`${first.language}\n${first.snippet}\n\`\`\``,
+      ].join("\n\n");
+    }
+    return `No exact source files were matched automatically for **#${detail.number}**. Open the Architecture tab or search the repository for symbols mentioned in the issue description.`;
+  }
+
+  if (solverIntent === "generate_fix" || solverIntent === "generate_tests" || solverIntent === "guide_implementation") {
+    const fileLines =
+      sourceContext && sourceContext.files.length > 0
+        ? sourceContext.files
+            .map((f) => `- [\`${f.path}\`](${f.githubUrl}) (L${f.startLine}–L${f.endLine})`)
+            .join("\n")
+        : `- Inspect files referenced in **#${detail.number}** directly in the repository.`;
+    const testHint = sourceContext?.testCommandHint
+      ? `Run \`${sourceContext.testCommandHint}\` to validate your change.`
+      : `Check the repository manifest for the project's test runner.`;
+    return [
+      `**Guided Investigation for #${detail.number} — ${detail.title}** *(Basic mode — Gemini AI is currently unavailable to synthesize a custom patch; click Retry when connected)*`,
+      `**1. Problem summary**\n${cleanedBody ? cleanedBody.slice(0, 420) : "No detailed issue body was provided."}`,
+      `**2. Relevant files to inspect**\n${fileLines}`,
+      `**3. Recommended implementation steps**\n1. Reproduce **#${detail.number}** locally.\n2. Add a failing regression test for the expected behavior.\n3. Update the affected implementation in the file(s) above.\n4. ${testHint}`,
+    ].join("\n\n");
+  }
 
   if (/\bdraft\s+a?\s*comment\b|\bcomment\s+asking\b/.test(q)) {
     return [
@@ -392,7 +500,7 @@ export function buildIndividualIssueFallback(
   );
   const difficultyEst = isStarterLabeled
     ? "Beginner (estimate based on starter labels)"
-    : detail.body.trim().length > 0
+    : cleanedBody.length > 0
       ? "Intermediate / Unknown (estimate; inspect linked code before starting)"
       : "Unknown (insufficient description details)";
 
@@ -403,7 +511,7 @@ export function buildIndividualIssueFallback(
 
   return [
     `**Issue #${detail.number} — ${detail.title}** (${detail.state}) in **${repository}**`,
-    `**What is happening?**\n${detail.body ? detail.body.slice(0, 420).trim() : "No issue description body was provided."}`,
+    `**What is happening?**\n${cleanedBody ? cleanedBody.slice(0, 420).trim() : "No issue description body was provided."}`,
     `**Current discussion**\n${partialDiscussionNote}${
       detail.linkedPulls.length > 0
         ? ` Linked PRs: ${detail.linkedPulls.map((p) => `#${p.number} (${p.merged ? "merged" : p.state})`).join(", ")}.`

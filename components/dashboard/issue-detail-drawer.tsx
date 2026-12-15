@@ -53,13 +53,24 @@ interface IssueDetailDrawerProps {
   onAskAi: (issue: IssueDetail, prompt?: string) => void;
 }
 
-const QUICK_AI_ACTIONS = [
-  { label: "Explain issue", prompt: "Explain this issue clearly, including the problem, expected behavior, and current status." },
+const PRIMARY_SOLVER_ACTION = {
+  label: "Generate fix",
+  prompt: "Analyze this issue, inspect the relevant source files, and propose a minimal fix with a regression test.",
+};
+
+const SECONDARY_SOLVER_ACTIONS = [
+  { label: "Explain issue", prompt: "Explain this issue clearly in simple language, including expected vs actual behavior." },
+  { label: "Guide me", prompt: "Guide me step by step on how to reproduce, implement, and test a fix for this issue." },
+  { label: "Find relevant files", prompt: "Which files in the repository are relevant to this issue and where should I make changes?" },
+  { label: "Generate tests", prompt: "Write a regression test for this issue and explain how to run it." },
+] as const;
+
+const OVERFLOW_SOLVER_ACTIONS = [
   { label: "Summarize discussion", prompt: "Summarize the discussion on this issue, distinguishing maintainer statements from contributor comments." },
   { label: "Assess difficulty", prompt: "Assess the estimated difficulty and required skills to work on this issue, and check if anyone is already working on it." },
-  { label: "Suggest approach", prompt: "Suggest an evidence-based contribution plan and how I could test a fix for this issue." },
   { label: "Should I contribute?", prompt: "Should I work on this issue? Give a clear Yes/No/Conditional verdict with evidence." },
   { label: "Draft comment", prompt: "Draft a concise, polite GitHub comment asking to work on this issue." },
+  { label: "Prepare PR", prompt: "Prepare a pull request title, summary, and verification checklist for fixing this issue." },
 ] as const;
 
 export function IssueDetailDrawer({
@@ -76,6 +87,7 @@ export function IssueDetailDrawer({
   const [commentsHasNext, setCommentsHasNext] = useState(false);
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [moreActionsOpen, setMoreActionsOpen] = useState(false);
 
   const loadDetailAndInitialComments = useCallback(
     async (signal: AbortSignal) => {
@@ -370,10 +382,21 @@ export function IssueDetailDrawer({
 
               <div className="issue-ai-quick-bar">
                 <span className="issue-section-caption">
-                  <Sparkles size={13} /> Pulse AI actions
+                  <Sparkles size={13} /> Pulse AI solver
                 </span>
                 <div className="issue-ai-quick-actions">
-                  {QUICK_AI_ACTIONS.map((action) => (
+                  <button
+                    type="button"
+                    className="issue-ai-quick-btn primary"
+                    onClick={() => {
+                      onClose();
+                      onAskAi(detail, PRIMARY_SOLVER_ACTION.prompt);
+                    }}
+                  >
+                    <Sparkles size={13} />
+                    {PRIMARY_SOLVER_ACTION.label}
+                  </button>
+                  {SECONDARY_SOLVER_ACTIONS.map((action) => (
                     <button
                       key={action.label}
                       type="button"
@@ -386,6 +409,34 @@ export function IssueDetailDrawer({
                       {action.label}
                     </button>
                   ))}
+                  <div className="issue-ai-overflow-wrap">
+                    <button
+                      type="button"
+                      className="issue-ai-quick-btn"
+                      aria-expanded={moreActionsOpen}
+                      onClick={() => setMoreActionsOpen((v) => !v)}
+                    >
+                      More
+                    </button>
+                    {moreActionsOpen && (
+                      <div className="issue-ai-overflow-menu" role="menu">
+                        {OVERFLOW_SOLVER_ACTIONS.map((action) => (
+                          <button
+                            key={action.label}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMoreActionsOpen(false);
+                              onClose();
+                              onAskAi(detail, action.prompt);
+                            }}
+                          >
+                            {action.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 

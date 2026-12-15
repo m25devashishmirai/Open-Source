@@ -2,6 +2,7 @@ import type {
   HealthScore,
   IssueComment,
   IssueDetail,
+  IssueSourceContext,
   IssueSummary,
   RepositoryAnalysis,
   RepositoryArchitecture,
@@ -9,18 +10,20 @@ import type {
 import {
   buildQuestionContext,
   estimateTokens,
+  resolveOutputTokenBudget,
   type ComparisonSummaryInput,
   type ConversationTurn,
 } from "./context-builder";
 import { normalizeConversationTurns } from "./conversation";
 import { buildInstantConversationalResponse } from "./instant-responses";
-import { classifyIntent, type AssistantIntent } from "./intent-classifier";
+import { classifyIntent, type AssistantIntent, type IssueSolverIntent } from "./intent-classifier";
 import {
   alignRecommendedOrder,
   buildIndividualIssueFallback,
   buildIssueComparisonFallback,
   fetchIssueCandidates,
   fetchIssueDiscussionContext,
+  fetchIssueSourceContextClient,
   formatIssueDiscoveryFallback,
   isIssueDiscoveryQuestion,
   parseIssueDiscoverySpec,
@@ -76,6 +79,7 @@ export interface AssistantMetrics {
 export interface AskAssistantResult {
   text: string;
   aborted: boolean;
+  truncated?: boolean;
   verdict?: DecisionVerdict;
   recommendedIssues?: IssueSummary[];
   errorKind?:
@@ -107,11 +111,31 @@ export interface AskAssistantParams {
 }
 
 const DEFAULT_SLOW_INIT_FALLBACK_MS = 4500;
+const sourceContextCache = new Map<string, IssueSourceContext>();
+
+function needsSourceRetrieval(solverIntent?: IssueSolverIntent): boolean {
+  return (
+    solverIntent === "generate_fix" ||
+    solverIntent === "generate_tests" ||
+    solverIntent === "find_relevant_files" ||
+    solverIntent === "explain_existing_code" ||
+    solverIntent === "explain_root_cause" ||
+    solverIntent === "guide_implementation" ||
+    solverIntent === "how_to_run_tests" ||
+    solverIntent === "prepare_pr"
+  );
+}
+
+function hasUnclosedCodeFence(text: string): boolean {
+  const matches = text.match(/```/g);
+  return Boolean(matches && matches.length % 2 === 1);
+}
 
 async function streamFromExternalApi(params: {
   repository: string;
   question: string;
   reportContext: string;
+  maxTokens: number;
   recentTurns: ConversationTurn[];
   signal: AbortSignal;
   onFirstToken: () => void;
@@ -142,6 +166,7 @@ async function streamFromExternalApi(params: {
         repository: params.repository,
         question: params.question,
         reportContext: params.reportContext,
+        maxTokens: params.maxTokens,
         recentTurns: normalizedTurns,
       }),
       signal: params.signal,
@@ -297,9 +322,10 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
     return built;
   };
 
-  // Resolve optional issue discovery or individual issue context before building prompt
+  // Resolve optional issue discovery, discussion, or source code context before building prompt
   let activeIssueDetail: IssueDetail | null = attachedIssue;
   let activeIssueComments: IssueComment[] = [];
+  let activeSourceContext: IssueSourceContext | null = null;
   let discoveredIssues: IssueSummary[] = [];
   let discoveryScopeNote = "";
 
@@ -309,6 +335,7 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
     } else if (!activeIssueDetail && recommendedIssues.length > 0) {
       const referenced = resolveOrdinalIssue(classified.questionText, recommendedIssues);
       if (referenced) {
+        onStatus?.("Reading issue...");
         const fetched = await fetchIssueDiscussionContext(
           analysis.repository.full_name,
           referenced.number,
@@ -318,6 +345,7 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
         activeIssueComments = fetched.comments;
       }
     } else if (activeIssueDetail && activeIssueDetail.commentsCount > 0) {
+      onStatus?.("Checking discussion...");
       const fetched = await fetchIssueDiscussionContext(
         analysis.repository.full_name,
         activeIssueDetail.number,
@@ -327,7 +355,34 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
       activeIssueComments = fetched.comments;
     }
 
+    if (activeIssueDetail && needsSourceRetrieval(classified.solverIntent) && !signal.aborted) {
+      const sourceCacheKey = `${authScope}::${analysis.repository.full_name.toLowerCase()}::${activeIssueDetail.number}`;
+      const cachedSource = sourceContextCache.get(sourceCacheKey);
+      if (cachedSource) {
+        activeSourceContext = cachedSource;
+      } else {
+        onStatus?.("Finding relevant files...");
+        activeSourceContext = await fetchIssueSourceContextClient(
+          analysis.repository.full_name,
+          activeIssueDetail,
+          activeIssueComments,
+          signal,
+        );
+        if (activeSourceContext) {
+          if (sourceContextCache.size >= 20) {
+            const firstKey = sourceContextCache.keys().next().value;
+            if (firstKey !== undefined) sourceContextCache.delete(firstKey);
+          }
+          sourceContextCache.set(sourceCacheKey, activeSourceContext);
+        }
+      }
+      if (activeSourceContext && activeSourceContext.files.length > 0) {
+        onStatus?.("Inspecting source code...");
+      }
+    }
+
     if (!activeIssueDetail && isIssueDiscoveryQuestion(classified.questionText)) {
+      onStatus?.("Finding relevant issues...");
       const spec = parseIssueDiscoverySpec(classified.questionText);
       const discovery = await fetchIssueCandidates(
         analysis.repository.full_name,
@@ -350,6 +405,8 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
         activeIssueDetail,
         activeIssueComments,
         architecture,
+        classified.solverIntent,
+        activeSourceContext,
       );
     }
     if (recommendedIssues.length >= 2 && /\bcompare\b/i.test(classified.questionText)) {
@@ -525,7 +582,10 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
       issueComments: activeIssueComments,
       issueCandidates: discoveredIssues,
       issueScopeNote: discoveryScopeNote,
+      sourceContext: activeSourceContext,
     });
+
+  const maxTokens = resolveOutputTokenBudget(classified.intent, classified.solverIntent);
 
   // Tier 3: External Server-Side AI Provider (/api/assistant)
   let externalRateLimited = false;
@@ -534,13 +594,20 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
   let externalProviderModel: string | undefined;
   let externalStatus: number | undefined;
   if (!disableExternalProvider) {
-    onStatus?.("Analyzing repository...");
+    onStatus?.(
+      classified.solverIntent === "generate_fix"
+        ? "Preparing a proposed fix..."
+        : classified.solverIntent === "generate_tests"
+          ? "Generating regression tests..."
+          : "Analyzing repository...",
+    );
     let firstExternalTokenMs = 0;
     try {
       const extResult = await streamFromExternalApi({
         repository: analysis.repository.full_name,
         question: classified.questionText,
         reportContext: contextJson,
+        maxTokens,
         recentTurns,
         signal,
         onFirstToken: () => {
@@ -575,10 +642,12 @@ export async function runAssistantTurn(params: AskAssistantParams): Promise<AskA
 
       if (extResult.kind === "ok" && extResult.text.trim()) {
         const finalText = extResult.text.trim();
-        if (cacheKey) assistantResponseCache.set(cacheKey, finalText, "model", "gemini");
+        const truncated = hasUnclosedCodeFence(finalText);
+        if (cacheKey && !truncated) assistantResponseCache.set(cacheKey, finalText, "model", "gemini");
         return {
           text: finalText,
           aborted: false,
+          truncated,
           recommendedIssues:
             discoveredIssues.length > 0
               ? alignRecommendedOrder(finalText, discoveredIssues)

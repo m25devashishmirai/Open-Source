@@ -91,3 +91,24 @@ export interface IssueListResponse {
   source: "graphql" | "rest" | "search" | "direct";
   cacheSource: "fresh" | "memory";
 }
+
+export interface SourceExcerpt {
+  path: string;
+  language: string;
+  startLine: number;
+  endLine: number;
+  snippet: string;
+  githubUrl: string;
+  matchReason: "explicit_path" | "symbol_match" | "linked_pr" | "related_test" | "manifest";
+  truncated: boolean;
+}
+
+export interface IssueSourceContext {
+  repository: string;
+  defaultBranch: string;
+  commitSha: string;
+  truncatedTree: boolean;
+  testCommandHint: string | null;
+  files: SourceExcerpt[];
+  cacheSource: "fresh" | "memory";
+}

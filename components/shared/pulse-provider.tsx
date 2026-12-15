@@ -747,6 +747,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
         error = false,
         verdict?: AssistantMessage["verdict"],
         responseSource?: AssistantMessage["responseSource"],
+        truncated = false,
       ) => {
         if (assistantReqSeqRef.current !== reqSeq) return;
         setAssistantConversations((prev) => {
@@ -757,7 +758,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
             [targetRepoKey]: exists
               ? list.map((m) =>
                   m.id === assistantMsgId
-                    ? { ...m, text, streaming, error, verdict, responseSource }
+                    ? { ...m, text, streaming, error, verdict, responseSource, truncated }
                     : m,
                 )
               : [
@@ -770,6 +771,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
                     error,
                     verdict,
                     responseSource,
+                    truncated,
                   },
                 ],
           };
@@ -859,6 +861,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
               result.errorKind === "rate_limited",
             result.verdict,
             result.metrics.originalSource ?? result.metrics.responseSource,
+            Boolean(result.truncated),
           );
         }
       } finally {
