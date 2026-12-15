@@ -1,5 +1,5 @@
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
-import type { Edge, Node } from "@xyflow/react";
+import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type {
   ArchitectureComponentEdge,
   ArchitectureComponentNode,
@@ -15,6 +15,9 @@ export interface GroupFlowNodeData extends Record<string, unknown> {
   group: ArchitectureGroup;
   collapsed: boolean;
   childCount: number;
+  selected?: boolean;
+  dimmed?: boolean;
+  highlighted?: boolean;
   onToggleCollapse: (groupId: string) => void;
 }
 
@@ -26,12 +29,17 @@ export interface ComponentFlowNodeData extends Record<string, unknown> {
   issueMatch?: "exact" | "inferred";
 }
 
-export function estimateComponentSize(node: ArchitectureComponentNode): { width: number; height: number } {
-  const titleLen = node.label.length;
-  const fileLen = node.files[0]?.path ? (node.files[0].path.split("/").pop()?.length ?? 0) : 0;
-  const width = Math.min(268, Math.max(196, Math.max(titleLen * 8 + 58, fileLen * 7 + 48)));
-  const height = node.files[0] ? 78 : 64;
-  return { width, height };
+const COMP_W = 216;
+const COMP_H = 82;
+const GRID_COLS = 2;
+const GRID_GAP_X = 16;
+const GRID_GAP_Y = 14;
+const GROUP_PAD_X = 18;
+const GROUP_PAD_TOP = 56;
+const GROUP_PAD_BOTTOM = 18;
+
+export function estimateComponentSize(): { width: number; height: number } {
+  return { width: COMP_W, height: COMP_H };
 }
 
 export async function computeElkArchitectureLayout(params: {
@@ -53,6 +61,7 @@ export async function computeElkArchitectureLayout(params: {
 
   const activeGroups = system.groups.filter((g) => (nodesByGroup.get(g.id)?.length ?? 0) > 0);
   const nodeToEffectiveTarget = new Map<string, string>();
+  const childGridPositions = new Map<string, { x: number; y: number }>();
 
   const elkChildren: ElkNode[] = activeGroups.map((group) => {
     const children = nodesByGroup.get(group.id) ?? [];
@@ -63,30 +72,31 @@ export async function computeElkArchitectureLayout(params: {
       for (const child of children) nodeToEffectiveTarget.set(child.id, groupId);
       return {
         id: groupId,
-        width: 240,
-        height: 82,
+        width: 248,
+        height: 98,
       };
     }
 
     for (const child of children) nodeToEffectiveTarget.set(child.id, child.id);
 
+    const cols = children.length === 1 ? 1 : GRID_COLS;
+    const rows = Math.ceil(children.length / cols);
+    const groupW = GROUP_PAD_X * 2 + cols * COMP_W + Math.max(0, cols - 1) * GRID_GAP_X;
+    const groupH = GROUP_PAD_TOP + GROUP_PAD_BOTTOM + rows * COMP_H + Math.max(0, rows - 1) * GRID_GAP_Y;
+
+    children.forEach((comp, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      childGridPositions.set(comp.id, {
+        x: GROUP_PAD_X + col * (COMP_W + GRID_GAP_X),
+        y: GROUP_PAD_TOP + row * (COMP_H + GRID_GAP_Y),
+      });
+    });
+
     return {
       id: groupId,
-      layoutOptions: {
-        "elk.algorithm": "layered",
-        "elk.direction": direction,
-        "elk.padding": "[top=48,left=18,bottom=18,right=18]",
-        "elk.spacing.nodeNode": "22",
-        "elk.layered.spacing.nodeNodeBetweenLayers": "36",
-      },
-      children: children.map((comp) => {
-        const size = estimateComponentSize(comp);
-        return {
-          id: comp.id,
-          width: size.width,
-          height: size.height,
-        };
-      }),
+      width: groupW,
+      height: groupH,
     };
   });
 
@@ -108,23 +118,40 @@ export async function computeElkArchitectureLayout(params: {
     validEdges.push({ id: edge.id, source: src, target: tgt, original: edge });
   }
 
+  // Also map edges between expanded child nodes onto ELK top-level group IDs when laying out groups
+  const targetToTopLevel = new Map<string, string>();
+  for (const group of activeGroups) {
+    const groupId = `grp__${group.id}`;
+    targetToTopLevel.set(groupId, groupId);
+    for (const child of nodesByGroup.get(group.id) ?? []) {
+      targetToTopLevel.set(child.id, groupId);
+    }
+  }
+
+  const elkEdgesSeen = new Set<string>();
+  const elkEdges: { id: string; sources: string[]; targets: string[] }[] = [];
+  for (const e of validEdges) {
+    const sTop = targetToTopLevel.get(e.source);
+    const tTop = targetToTopLevel.get(e.target);
+    if (!sTop || !tTop || sTop === tTop) continue;
+    const key = `${sTop}->${tTop}`;
+    if (elkEdgesSeen.has(key)) continue;
+    elkEdgesSeen.add(key);
+    elkEdges.push({ id: `elk_${e.id}`, sources: [sTop], targets: [tTop] });
+  }
+
   const graph: ElkNode = {
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
       "elk.direction": direction,
-      "elk.hierarchyHandling": "INCLUDE_CHILDREN",
-      "elk.spacing.nodeNode": "34",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "58",
+      "elk.spacing.nodeNode": "36",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "64",
       "elk.layered.cycleBreaking.strategy": "GREEDY",
       "elk.edgeRouting": "ORTHOGONAL",
     },
     children: elkChildren,
-    edges: validEdges.map((e) => ({
-      id: e.id,
-      sources: [e.source],
-      targets: [e.target],
-    })),
+    edges: elkEdges,
   };
 
   const laidOut = await elk.layout(graph);
@@ -142,8 +169,8 @@ export async function computeElkArchitectureLayout(params: {
       type: "subsystemGroup",
       position: { x: elkGroup.x ?? 0, y: elkGroup.y ?? 0 },
       style: {
-        width: elkGroup.width ?? 260,
-        height: elkGroup.height ?? 140,
+        width: elkGroup.width ?? 248,
+        height: elkGroup.height ?? 98,
       },
       data: {
         group,
@@ -151,22 +178,21 @@ export async function computeElkArchitectureLayout(params: {
         childCount: groupChildren.length,
       },
       draggable: true,
-      selectable: false,
+      selectable: isCollapsed,
     });
 
     if (!isCollapsed) {
-      for (const elkChild of elkGroup.children ?? []) {
-        const comp = groupChildren.find((c) => c.id === elkChild.id);
-        if (!comp) continue;
+      for (const comp of groupChildren) {
+        const pos = childGridPositions.get(comp.id) ?? { x: GROUP_PAD_X, y: GROUP_PAD_TOP };
         flowNodes.push({
           id: comp.id,
           type: "componentNode",
           parentId: elkGroup.id,
           extent: "parent",
-          position: { x: elkChild.x ?? 18, y: elkChild.y ?? 48 },
+          position: pos,
           style: {
-            width: elkChild.width ?? 210,
-            height: elkChild.height ?? 72,
+            width: COMP_W,
+            height: COMP_H,
           },
           data: {
             component: comp,
@@ -177,24 +203,33 @@ export async function computeElkArchitectureLayout(params: {
     }
   }
 
-  const flowEdges: Edge[] = validEdges.map((e) => ({
-    id: e.id,
-    source: e.source,
-    target: e.target,
-    label: e.original.label,
-    type: "smoothstep",
-    data: {
-      evidence: e.original.evidence,
-      edgeType: e.original.type,
-    },
-    style: {
-      strokeDasharray:
-        e.original.evidence === "verified" || e.original.evidence === "documented"
-          ? undefined
-          : "5 4",
-      strokeWidth: e.original.evidence === "verified" ? 1.8 : 1.4,
-    },
-  }));
+  const flowEdges: Edge[] = validEdges.map((e) => {
+    const isVerified = e.original.evidence === "verified" || e.original.evidence === "documented";
+    const strokeColor = isVerified ? "var(--accent)" : "var(--muted)";
+    return {
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      label: e.original.label,
+      type: "smoothstep",
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        width: 16,
+        height: 16,
+        color: isVerified ? "#927DFF" : "#858896",
+      },
+      data: {
+        evidence: e.original.evidence,
+        edgeType: e.original.type,
+        originalLabel: e.original.label,
+      },
+      style: {
+        stroke: strokeColor,
+        strokeDasharray: isVerified ? undefined : "5 4",
+        strokeWidth: isVerified ? 2 : 1.5,
+      },
+    };
+  });
 
   return { nodes: flowNodes, edges: flowEdges };
 }
@@ -243,7 +278,6 @@ export function computeGraphHighlightSet(
   }
 
   if (mode === "path" && targetNodeId) {
-    // Undirected + directed BFS shortest path
     const parent = new Map<string, { prev: string; edgeId: string }>();
     const visited = new Set<string>([startNodeId]);
     const queue = [startNodeId];
