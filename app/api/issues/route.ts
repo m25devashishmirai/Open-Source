@@ -17,7 +17,7 @@ const QuerySchema = z.object({
   state: z.enum(["open", "closed", "all"]).optional().default("open"),
   sort: z.enum(["created", "updated", "comments"]).optional().default("created"),
   direction: z.enum(["desc", "asc"]).optional().default("desc"),
-  page: z.coerce.number().int().min(1).max(100).optional().default(1),
+  page: z.coerce.number().int().min(1).max(100_000).optional().default(1),
   cursor: z.string().max(240).optional(),
   perPage: z
     .coerce

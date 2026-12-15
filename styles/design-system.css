@@ -4350,3 +4350,129 @@
     max-width: 100%;
   }
 }
+
+
+/* Phase 2C.3 — Issue Solver Drawer Actions & Diff/Code Blocks */
+.issue-ai-quick-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.issue-ai-quick-btn.primary:hover {
+  color: #ffffff;
+  filter: brightness(1.06);
+}
+
+.issue-ai-overflow-wrap {
+  position: relative;
+}
+
+.issue-ai-overflow-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  min-width: 185px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.issue-ai-overflow-menu button {
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.issue-ai-overflow-menu button:hover {
+  background: var(--surface-raised);
+  color: var(--accent);
+}
+
+.assistant-code-card {
+  margin: 10px 0;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.assistant-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-raised);
+}
+
+.assistant-code-lang {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.assistant-code-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.assistant-code-actions button,
+.assistant-code-expand {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.assistant-code-card .assistant-md-pre {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+}
+
+.assistant-code-expand {
+  width: 100%;
+  justify-content: center;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding: 6px;
+}
+
+.diff-line {
+  display: block;
+}
+
+.diff-add {
+  background: color-mix(in srgb, var(--green) 16%, transparent);
+  color: var(--green);
+}
+
+.diff-del {
+  background: color-mix(in srgb, #e55365 16%, transparent);
+  color: #e55365;
+}
+
+.diff-hunk {
+  color: var(--accent);
+}

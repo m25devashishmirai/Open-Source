@@ -39,6 +39,7 @@ export interface AssistantMessage {
   error?: boolean;
   verdict?: DecisionVerdict;
   responseSource?: ResponseSource;
+  truncated?: boolean;
 }
 
 interface PulseAssistantPanelProps {
@@ -324,6 +325,15 @@ export function PulseAssistantPanel({
                       <button type="button" onClick={onRegenerate} title="Retry response">
                         <RotateCcw size={12} />
                         {msg.error ? "Retry" : "Regenerate"}
+                      </button>
+                    )}
+                    {msg.truncated && idx === messages.length - 1 && !busy && (
+                      <button
+                        type="button"
+                        onClick={() => onSubmit("Continue the code and explanation from where you stopped.")}
+                        title="Continue truncated response"
+                      >
+                        Continue generation
                       </button>
                     )}
                     {msg.responseSource && msg.responseSource !== "instant" && (
