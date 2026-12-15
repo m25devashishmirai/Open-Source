@@ -2,10 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { calculateHealth } from "@/lib/scoring/health";
-import { ENABLE_HISTORY } from "@/lib/config/features";
 import { createReportUrl, parseReportSearch } from "@/lib/validation/report";
 import { parseRepositoryInput } from "@/lib/validation/repository";
-import type { HealthScore, HistoricalResponsivenessPoint, RepositoryAnalysis } from "@/types";
+import type { HealthScore, RepositoryAnalysis } from "@/types";
 import {
   fetchRepositoryAnalysis,
   initialRepo,
@@ -27,11 +26,6 @@ export function useDashboardData() {
   const [compareLoading, setCompareLoading] = useState(false);
   const [compareError, setCompareError] = useState("");
   const [copyFeedback, setCopyFeedback] = useState("");
-  const [historyResult, setHistoryResult] = useState<{
-    repository: string;
-    items: HistoricalResponsivenessPoint[];
-    persistent: boolean;
-  } | null>(null);
 
   const historyData = useSyncExternalStore(subscribeToHistory, readHistorySnapshot, () => "[]");
   const history = useMemo(() => parseHistory(historyData), [historyData]);
@@ -100,28 +94,6 @@ export function useDashboardData() {
       window.removeEventListener("popstate", handlePopState);
     };
   }, [loadRepository]);
-
-  const historyRepository = ENABLE_HISTORY ? analysis?.repository.full_name : undefined;
-  useEffect(() => {
-    if (!ENABLE_HISTORY || !historyRepository) return;
-    let active = true;
-    void fetch(`/api/history?repo=${encodeURIComponent(historyRepository)}`)
-      .then(async (response) => (response.ok ? response.json() : { items: [], persistent: false }))
-      .then((result: { items?: HistoricalResponsivenessPoint[]; persistent?: boolean }) => {
-        if (!active) return;
-        setHistoryResult({
-          repository: historyRepository,
-          items: result.items ?? [],
-          persistent: result.persistent ?? false,
-        });
-      })
-      .catch(() => {
-        if (active) setHistoryResult({ repository: historyRepository, items: [], persistent: false });
-      });
-    return () => {
-      active = false;
-    };
-  }, [historyRepository]);
 
   function pushReportUrl(repository: string, comparisons: string[], selectedPeriod = period) {
     window.history.pushState(null, "", createReportUrl(repository, comparisons, selectedPeriod));
@@ -223,11 +195,6 @@ export function useDashboardData() {
     }
   }
 
-  const relevantHistory =
-    analysis && historyResult?.repository.toLowerCase() === analysis.repository.full_name.toLowerCase()
-      ? historyResult
-      : null;
-
   return {
     repoInput,
     setRepoInput,
@@ -251,7 +218,5 @@ export function useDashboardData() {
     addComparison,
     loadBenchmarkPreset,
     copyReportLink,
-    historyItems: relevantHistory?.items ?? [],
-    historyPersistent: relevantHistory?.persistent ?? false,
   };
 }

@@ -16,7 +16,6 @@ import type { AssistantMessage } from "@/components/assistant/pulse-assistant-pa
 import { CommandPalette } from "@/components/dashboard/command-palette";
 import { runAssistantTurn } from "@/lib/assistant/assistant-engine";
 import { assistantModelManager } from "@/lib/assistant/model-manager";
-import { ENABLE_HISTORY } from "@/lib/config/features";
 import { FloatingAssistant } from "@/components/dashboard/floating-assistant";
 import {
   fetchRepositoryAnalysis,
@@ -34,7 +33,7 @@ import { useReducedMotion } from "@/components/dashboard/use-reduced-motion";
 import { calculateHealth } from "@/lib/scoring/health";
 import { parseReportSearch } from "@/lib/validation/report";
 import { parseRepositoryInput } from "@/lib/validation/repository";
-import type { HealthScore, HistoricalResponsivenessPoint, RepositoryAnalysis } from "@/types";
+import type { HealthScore, RepositoryAnalysis } from "@/types";
 
 type TransitionPhase = "idle" | "intent" | "dissolve" | "reveal" | "reverse";
 
@@ -70,8 +69,6 @@ interface PulseContextValue {
   compareLoading: boolean;
   compareError: string;
   copyFeedback: string;
-  historyItems: HistoricalResponsivenessPoint[];
-  historyPersistent: boolean;
   loadRepository: (value: string) => Promise<RepositoryAnalysis | null>;
   selectRepository: (value: string, targetRoute?: string) => Promise<RepositoryAnalysis | null>;
   addComparison: (overrideInput?: string) => Promise<void>;
@@ -170,11 +167,6 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
   const [compareLoading, setCompareLoading] = useState(false);
   const [compareError, setCompareError] = useState("");
   const [copyFeedback, setCopyFeedback] = useState("");
-  const [historyResult, setHistoryResult] = useState<{
-    repository: string;
-    items: HistoricalResponsivenessPoint[];
-    persistent: boolean;
-  } | null>(null);
 
   const [transitionPhase, setTransitionPhase] = useState<TransitionPhase>("idle");
   const [ghostRect, setGhostRect] = useState<GhostRect | null>(null);
@@ -321,28 +313,6 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
-
-  const historyRepository = ENABLE_HISTORY ? analysis?.repository.full_name : undefined;
-  useEffect(() => {
-    if (!ENABLE_HISTORY || !historyRepository) return;
-    let active = true;
-    void fetch(`/api/history?repo=${encodeURIComponent(historyRepository)}`)
-      .then(async (response) => (response.ok ? response.json() : { items: [], persistent: false }))
-      .then((result: { items?: HistoricalResponsivenessPoint[]; persistent?: boolean }) => {
-        if (!active) return;
-        setHistoryResult({
-          repository: historyRepository,
-          items: result.items ?? [],
-          persistent: result.persistent ?? false,
-        });
-      })
-      .catch(() => {
-        if (active) setHistoryResult({ repository: historyRepository, items: [], persistent: false });
-      });
-    return () => {
-      active = false;
-    };
-  }, [historyRepository]);
 
   const pushDashboardUrl = useCallback(
     (repository: string, comparisons: string[], selectedPeriod = period) => {
@@ -599,11 +569,6 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
     dashboardSearchEl.current = el;
   }, []);
 
-  const relevantHistory =
-    analysis && historyResult?.repository.toLowerCase() === analysis.repository.full_name.toLowerCase()
-      ? historyResult
-      : null;
-
   const stopAssistantGeneration = useCallback(() => {
     assistantReqSeqRef.current += 1;
     assistantAbortRef.current?.abort();
@@ -756,8 +721,6 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
     compareLoading,
     compareError,
     copyFeedback,
-    historyItems: relevantHistory?.items ?? [],
-    historyPersistent: relevantHistory?.persistent ?? false,
     loadRepository,
     selectRepository,
     addComparison,

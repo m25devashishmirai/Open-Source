@@ -61,25 +61,26 @@ Open [http://localhost:3000](http://localhost:3000). By default Pulse analyzes `
 | Variable | Required | Description |
 |---|---|---|
 | `GITHUB_TOKEN` | No | Optional server-only GitHub token to increase API quota. Never sent to the browser. |
-| `MONGODB_URI` | No | Optional MongoDB connection string for persistent cache, search history, and historical snapshots. |
 | `REPOSITORY_CACHE_TTL` | No | Repository metadata cache in seconds (default `3600`). |
-| `ANALYTICS_CACHE_TTL` | No | Analysis cache in seconds (default `1800`). |
+| `ANALYTICS_CACHE_TTL` | No | Complete analysis cache in seconds (default `1800`). |
+| `MEMORY_CACHE_MAX_ENTRIES` | No | Maximum bounded entries in the server-side in-memory LRU cache (default `120`). |
 
-Unauthenticated public API requests work without configuration, subject to GitHub's lower anonymous rate limit. Never commit `.env.local`.
+Pulse runs completely database-free with zero database setup required. Unauthenticated public API requests work without configuration, subject to GitHub's lower anonymous rate limit. Never commit `.env.local`.
 
 ## Shareable reports
 
 Pulse serializes a report as query parameters, for example:
 
 ```text
-/?repo=facebook/react&compare=vercel/next.js&period=26
+/dashboard?repo=facebook/react&compare=vercel/next.js&period=26
 ```
 
-Opening the link loads the selected primary repository, comparison, and commit period. Share links validate repository identifiers, deduplicate repository names without regard to case, and include at most three repositories total. The supported period values are 12, 26, and 52 weeks. Browser Back and Forward restore earlier report selections. Use **Copy report link** in the comparison panel to share the current view.
+Opening the link loads the selected primary repository, comparison, and commit period. Share links validate repository identifiers, deduplicate repository names without regard to case, and include at most three repositories total. The supported period values are 12, 26, and 52 weeks. Browser Back and Forward restore earlier report selections. Use **Copy link** in the comparison workspace to share the current view.
 
 ## Development and tests
 
 ```bash
+npm ci
 npm run dev
 npm run typecheck
 npm run lint
@@ -88,32 +89,30 @@ npm run build
 npm run test:e2e
 ```
 
-Pull requests run the same checks in GitHub Actions, with Chromium installed for Playwright. The test suite uses mocked GitHub responses and requires neither a GitHub token nor MongoDB.
+Pull requests run the same checks in GitHub Actions, with Chromium installed for Playwright. The test suite uses mocked GitHub responses and requires no GitHub token or database.
 
 ## API
 
-`GET /api/analyze/{owner}/{repository}` returns normalized repository metadata, weekly commit activity, sampled issues and their first-response outcomes, sampled pull requests, top contributors, releases, analysis time, and cache expiry/source. Invalid identifiers return 400; inaccessible repositories return 404; GitHub rate-limit and API errors retain their HTTP status with a safe message.
-
-`GET /api/history` returns MongoDB-backed recent searches when configured. `GET /api/history?repo={owner}/{repository}` returns up to 24 chronological responsiveness snapshots; without MongoDB, it returns an empty history and `persistent: false`.
+`GET /api/analyze/{owner}/{repository}` returns normalized repository metadata, weekly commit activity, sampled issues and their first-response outcomes, sampled pull requests, top contributors, releases, analysis time, and cache expiry/source (`"fresh"` or `"memory"`). Invalid identifiers return 400; inaccessible or private repositories return 403/404; GitHub rate-limit and API errors retain their HTTP status with a safe message.
 
 ## Caching, rate limits, and reliability
 
-- Metadata and analytics use separately configurable TTLs; memory cache requests are coalesced to avoid duplicate concurrent work.
-- MongoDB, when configured, stores repository metadata, expiring analysis cache entries, snapshots, and search history.
-- GitHub responses are requested server-side only. The API client applies request timeouts, reads rate-limit and `Retry-After` headers, and retries 429, exhausted-quota 403, and 5xx responses with bounded exponential backoff.
-- Stats endpoints may return no data while GitHub computes statistics. Unavailable signals remain missing rather than being presented as zero activity.
+- Metadata and analytics use bounded server-side in-memory LRU caching with configurable TTLs (`3600s` metadata, `1800s` complete analysis, `90s` partial analysis, `45s` pending GitHub statistics). Concurrent requests are coalesced to avoid duplicate work, and cache clears prevent stale in-flight writes.
+- In-memory caching is best-effort and process/instance-local in serverless environments; cold starts safely fall back to the GitHub REST API.
+- Public repository visibility (`private === false`) is enforced on the server before caching or running analytics.
+- GitHub responses are requested server-side only. The API client applies request deadlines, handles HTTP `202` pending stats and `204` empty bodies cleanly, reads `X-RateLimit-*` and `Retry-After` headers, and retries transient `429`/`5xx` failures with bounded exponential backoff and jitter.
+- User preferences (theme, sidebar state, recent repositories up to 10 items, and custom cursor toggle) are stored locally in the browser; optional user GitHub tokens are kept in tab-scoped `sessionStorage` only.
+- Pulse AI runs on-device (using Chrome's `LanguageModel` API where available with instant deterministic report fallbacks) and requires no external AI API keys.
 
 ## Analytics methodology and limitations
 
 - **Health heuristic:** commit activity 20%, issue responsiveness 20%, issue resolution 15%, contributor activity 15%, release recency 15%, and community engagement 15%. Component scores are normalized to 0–100. Missing components are excluded and remaining weights are renormalized. **Metric coverage** is the sum of the weights for metrics with available data. Release recency measures time since the latest published stable release. This is not an official GitHub score.
-- **Activity:** commit activity uses GitHub's weekly repository statistics; GitHub may return no data while asynchronously generating statistics. The period selector changes the displayed window, not the underlying API data. Monthly issue and pull-request flow is aggregated from recent API samples.
-- **Issue responses:** up to the latest 100 updated issues are sampled for issue status and closure times. First-response analysis checks up to 10 of those issues individually, with at most four concurrent requests and one 100-comment page per issue (10 page requests maximum before client retries). Comments are requested oldest-first; the first valid human reply excludes the issue author, bot accounts, and pull requests. A short page with no qualifying reply confirms no reply; a full page or failed request has incomplete coverage and is never counted as unanswered. Median and average response times use only observed qualifying replies and show their count. Missing or invalid timestamps are not converted to zero. This is a bounded sample, not an exhaustive issue history.
-- **Historical responsiveness:** with MongoDB enabled, each fresh analysis saves a snapshot. The dashboard reads at most 24 snapshots ordered by observation time. Previous snapshots are labeled as using the old repository-wide comment method; compare across that methodology boundary with caution. Missing metrics remain absent. Without MongoDB or saved snapshots, the chart displays a concise empty state.
-- **Contributors:** GitHub's contributors endpoint returns a ranked top-contributor sample (up to 100), not the full contributor population. Monthly unique/new authors are derived from only the latest 100 commits, not a complete contributor-growth history.
+- **Activity:** commit activity uses GitHub's weekly repository statistics; GitHub may return HTTP 202 while asynchronously generating statistics. Pending or unavailable signals remain missing rather than being presented as zero activity. The period selector changes the displayed window, not the underlying API data.
+- **Issue responses:** up to the latest 100 updated issues are sampled for issue status and closure times. First-response analysis checks up to 10 of those issues individually, with at most four concurrent requests and one 100-comment page per issue. Comments are requested oldest-first; the first valid human reply excludes the issue author, bot accounts, and pull requests. Missing or invalid timestamps are not converted to zero.
+- **Contributors:** GitHub's contributors endpoint returns a ranked top-contributor sample (up to 100), not the full contributor population.
 - **Pull requests:** up to 100 recent pull requests are sampled; merged counts use `merged_at`.
 - **Releases:** up to 100 latest releases are returned by GitHub. Drafts and prereleases are labeled separately; release recency uses published stable releases.
-- MongoDB is optional; the default memory cache is process-local and is lost on restart. The implementation is designed for public repositories and does not fetch arbitrary user-provided URLs.
 
 ## Deployment
 
-Deploy as a standard Next.js Node.js application. Configure `GITHUB_TOKEN` in the hosting provider's server-only environment variables; configure `MONGODB_URI` to enable persistent snapshots and cache. Do not expose secrets through `NEXT_PUBLIC_*`.
+Deploy to Vercel or any standard Node.js host with zero database configuration. Optionally configure `GITHUB_TOKEN` in server-only environment variables to increase the GitHub API rate limit. Do not expose secrets through `NEXT_PUBLIC_*`.
