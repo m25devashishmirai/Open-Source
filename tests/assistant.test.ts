@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { POST as assistantPost } from "@/app/api/assistant/route";
 import { runAssistantTurn } from "@/lib/assistant/assistant-engine";
 import { buildQuestionContext } from "@/lib/assistant/context-builder";
 import { classifyIntent } from "@/lib/assistant/intent-classifier";
@@ -357,5 +358,133 @@ describe("Pulse AI session reuse, streaming, caching & cancellation", () => {
       signal: new AbortController().signal,
     });
     expect(authHit.metrics.cacheHit).toBe(true);
+  });
+
+  it("answers recommendation and decision questions with verdicts and honors missing/streamed external API", async () => {
+    const analysis = makeSampleAnalysis("vercel/next.js");
+    const healthy: HealthScore = {
+      score: 92,
+      coverage: 100,
+      metrics: [
+        { key: "activity", label: "Commit activity", score: 100, weight: 0.2, explanation: "Active" },
+        { key: "responsiveness", label: "Issue responsiveness", score: 90, weight: 0.2, explanation: "Fast" },
+        { key: "issueResolution", label: "Issue resolution", score: 85, weight: 0.15, explanation: "Good" },
+        { key: "contributors", label: "Contributor activity", score: 100, weight: 0.15, explanation: "Broad" },
+        { key: "releases", label: "Release recency", score: 95, weight: 0.15, explanation: "Recent" },
+        { key: "engagement", label: "Community engagement", score: 95, weight: 0.15, explanation: "High" },
+      ],
+    };
+
+    // With no external key and no browser model -> Tier 5 deterministic decision engine
+    const contrib = await runAssistantTurn({
+      question: "Is this project worth contributing to?",
+      analysis,
+      health: healthy,
+      disableExternalProvider: true,
+      signal: new AbortController().signal,
+    });
+    expect(contrib.metrics.path).toBe("fallback");
+    expect(contrib.verdict).toBe("CONDITIONAL");
+    expect(contrib.text).toContain("vercel/next.js");
+    expect(contrib.text).toContain("Final verdict");
+
+    const dying = await runAssistantTurn({
+      question: "Is this project dying?",
+      analysis,
+      health: healthy,
+      disableExternalProvider: true,
+      signal: new AbortController().signal,
+    });
+    expect(dying.verdict).toBe("YES");
+    expect(dying.text).toContain("not dying");
+
+    const prod = await runAssistantTurn({
+      question: "Should I use it in production?",
+      analysis,
+      health: healthy,
+      disableExternalProvider: true,
+      signal: new AbortController().signal,
+    });
+    expect(prod.verdict).toBe("CONDITIONAL");
+    expect(prod.text).toContain("cannot verify security posture");
+
+    const starter = await runAssistantTurn({
+      question: "What should I contribute first?",
+      analysis,
+      health: healthy,
+      disableExternalProvider: true,
+      signal: new AbortController().signal,
+    });
+    expect(starter.text).toContain("Where to start");
+
+    // Server route /api/assistant returns 503 when GROQ_API_KEY is missing
+    delete process.env.GROQ_API_KEY;
+    const missingKeyRes = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.0.0.1" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "Is this project worth contributing to?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(missingKeyRes.status).toBe(503);
+
+    // Anti-proxy check rejects payloads without valid repository report context
+    process.env.GROQ_API_KEY = "gsk_test_dummy";
+    const proxyReject = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.0.0.2" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "Write a poem about cats",
+          reportContext: JSON.stringify({ unrelated: true }),
+        }),
+      }),
+    );
+    expect(proxyReject.status).toBe(400);
+
+    // Mocked Groq SSE stream through /api/assistant
+    const encoder = new TextEncoder();
+    const ssePayload = [
+      'data: {"choices":[{"delta":{"content":"**Yes, I would recommend contributing to vercel/next.js.**\\n\\n"}}]}\n\n',
+      'data: {"choices":[{"delta":{"content":"**Final verdict — Yes, worth contributing to.**"}}]}\n\n',
+      "data: [DONE]\n\n",
+    ].join("");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(encoder.encode(ssePayload));
+              controller.close();
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "text/event-stream" } },
+        ),
+      ),
+    );
+
+    const groqStreamRes = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.0.0.3" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "Is this project worth contributing to?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(groqStreamRes.status).toBe(200);
+    const bodyText = await groqStreamRes.text();
+    expect(bodyText).toContain("Yes, I would recommend contributing to vercel/next.js.");
+    expect(bodyText).toContain('"done":true');
+    delete process.env.GROQ_API_KEY;
+    vi.unstubAllGlobals();
   });
 });

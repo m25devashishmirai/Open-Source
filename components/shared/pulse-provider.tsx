@@ -623,7 +623,12 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
       let pendingStreamText: string | null = null;
       let streamFlushTimer: number | null = null;
 
-      const upsertAssistantMsg = (text: string, streaming: boolean, error = false) => {
+      const upsertAssistantMsg = (
+        text: string,
+        streaming: boolean,
+        error = false,
+        verdict?: AssistantMessage["verdict"],
+      ) => {
         if (assistantReqSeqRef.current !== reqSeq) return;
         setAssistantConversations((prev) => {
           const list = prev[targetRepoKey] ?? [];
@@ -631,8 +636,10 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
           return {
             ...prev,
             [targetRepoKey]: exists
-              ? list.map((m) => (m.id === assistantMsgId ? { ...m, text, streaming, error } : m))
-              : [...list, { id: assistantMsgId, role: "assistant", text, streaming, error }],
+              ? list.map((m) =>
+                  m.id === assistantMsgId ? { ...m, text, streaming, error, verdict } : m,
+                )
+              : [...list, { id: assistantMsgId, role: "assistant", text, streaming, error, verdict }],
           };
         });
       };
@@ -701,7 +708,10 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
           upsertAssistantMsg(
             result.text,
             false,
-            result.errorKind === "generation_failed" || result.errorKind === "timeout",
+            result.errorKind === "generation_failed" ||
+              result.errorKind === "timeout" ||
+              result.errorKind === "rate_limited",
+            result.verdict,
           );
         }
       } finally {

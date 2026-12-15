@@ -2,14 +2,17 @@
 
 import {
   Activity,
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
   GitBranch,
   GitPullRequest,
+  HelpCircle,
   Maximize2,
   Minimize2,
   RotateCcw,
@@ -18,10 +21,12 @@ import {
   Trash2,
   Users,
   X,
+  XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AssistantMarkdown } from "@/components/assistant/assistant-markdown";
 import { AssistantWave, type AssistantWaveState } from "@/components/assistant/assistant-wave";
+import type { DecisionVerdict } from "@/lib/assistant/recommendation-engine";
 import type { HealthScore, RepositoryAnalysis } from "@/types";
 
 export interface AssistantMessage {
@@ -30,6 +35,7 @@ export interface AssistantMessage {
   text: string;
   streaming?: boolean;
   error?: boolean;
+  verdict?: DecisionVerdict;
 }
 
 interface PulseAssistantPanelProps {
@@ -51,6 +57,24 @@ interface PulseAssistantPanelProps {
   onStop: () => void;
   onRegenerate: () => void;
   onClear: () => void;
+}
+
+function VerdictBadge({ verdict }: { verdict: DecisionVerdict }) {
+  const meta =
+    verdict === "YES"
+      ? { cls: "yes", label: "Recommended", Icon: CheckCircle2 }
+      : verdict === "NO"
+        ? { cls: "no", label: "Not recommended", Icon: XCircle }
+        : verdict === "CONDITIONAL"
+          ? { cls: "conditional", label: "Conditional", Icon: AlertTriangle }
+          : { cls: "insufficient", label: "Insufficient evidence", Icon: HelpCircle };
+  const Icon = meta.Icon;
+  return (
+    <span className={`ai-verdict-pill ${meta.cls}`}>
+      <Icon size={13} aria-hidden="true" />
+      <span>{meta.label}</span>
+    </span>
+  );
 }
 
 function buildContextAwareSuggestions(
@@ -265,6 +289,11 @@ export function PulseAssistantPanel({
                 </span>
               )}
               <div className="ai-msg-content">
+                {msg.role === "assistant" && msg.verdict && !msg.streaming && (
+                  <div className="ai-verdict-row">
+                    <VerdictBadge verdict={msg.verdict} />
+                  </div>
+                )}
                 {msg.role === "assistant" ? (
                   <AssistantMarkdown content={msg.text} />
                 ) : (
@@ -350,7 +379,10 @@ export function PulseAssistantPanel({
           maxLength={800}
         />
         <div className="ai-composer-bar">
-          <span className={`ai-context-pill ${contextState.kind}`}>
+          <span
+            className={`ai-context-pill ${contextState.kind}`}
+            title="Uses public repository metrics only. GitHub tokens and private data are never sent to AI providers."
+          >
             <i aria-hidden="true" />
             {contextState.label}
           </span>
