@@ -112,7 +112,12 @@ export async function POST(request: Request) {
     .join("\n\n");
 
   try {
-    const tokenStream = await provider.streamCompletion({
+    const {
+      stream: tokenStream,
+      model: activeModel,
+      retries,
+      failovers,
+    } = await provider.streamCompletion({
       systemPrompt: PULSE_AI_SYSTEM_PROMPT,
       userPrompt,
       signal: request.signal,
@@ -153,7 +158,9 @@ export async function POST(request: Request) {
         "Cache-Control": "no-cache, no-transform",
         Connection: "keep-alive",
         "x-pulse-provider": provider.id,
-        "x-pulse-model": provider.model,
+        "x-pulse-model": activeModel,
+        "x-pulse-retries": String(retries),
+        "x-pulse-failovers": String(failovers),
       },
     });
   } catch (error) {

@@ -20,7 +20,13 @@ import { buildQuestionContext } from "@/lib/assistant/context-builder";
 import { condenseTurnText, normalizeConversationTurns } from "@/lib/assistant/conversation";
 import { classifyIntent } from "@/lib/assistant/intent-classifier";
 import { assistantModelManager, type LocalLanguageModel } from "@/lib/assistant/model-manager";
-import { buildThinkingConfig } from "@/lib/assistant/providers/gemini";
+import {
+  buildThinkingConfig,
+  DEFAULT_GEMINI_FALLBACK_MODEL,
+  DEFAULT_GEMINI_MODEL,
+  getGeminiCircuitState,
+  resetGeminiCircuitBreakers,
+} from "@/lib/assistant/providers/gemini";
 import { assistantResponseCache } from "@/lib/assistant/response-cache";
 import type { HealthScore, RepositoryAnalysis } from "@/types";
 
@@ -512,7 +518,10 @@ describe("Pulse AI session reuse, streaming, caching & cancellation", () => {
     );
     expect(quotaRes.status).toBe(429);
 
-    // Gemini model unavailable (404)
+    // Gemini model unavailable (404) on both primary and fallback models
+    generateContentStreamMock.mockRejectedValueOnce(
+      Object.assign(new Error("Model not found"), { status: 404 }),
+    );
     generateContentStreamMock.mockRejectedValueOnce(
       Object.assign(new Error("Model not found"), { status: 404 }),
     );
@@ -527,9 +536,11 @@ describe("Pulse AI session reuse, streaming, caching & cancellation", () => {
         }),
       }),
     );
-    expect(unavailableRes.status).toBe(503);
+    expect(unavailableRes.status).toBe(404);
 
-    // Gemini network failure
+    // Gemini network failure (across primary, retry, and fallback)
+    generateContentStreamMock.mockRejectedValueOnce(new Error("fetch failed: ECONNRESET"));
+    generateContentStreamMock.mockRejectedValueOnce(new Error("fetch failed: ECONNRESET"));
     generateContentStreamMock.mockRejectedValueOnce(new Error("fetch failed: ECONNRESET"));
     const networkRes = await assistantPost(
       new Request("http://localhost/api/assistant", {
@@ -575,6 +586,7 @@ describe("Pulse AI session reuse, streaming, caching & cancellation", () => {
 describe("Phase 2B.2 Gemini reliability, follow-ups, formatting, and payload normalization", () => {
   afterEach(() => {
     delete process.env.GEMINI_API_KEY;
+    resetGeminiCircuitBreakers();
     assistantResponseCache.clear();
     assistantModelManager.releaseSession();
     vi.restoreAllMocks();
@@ -798,5 +810,146 @@ describe("Phase 2B.2 Gemini reliability, follow-ups, formatting, and payload nor
     expect(reactCtx.contextJson).toContain("facebook/react");
     expect(reactCtx.contextJson).not.toContain("vercel/next.js");
     expect(nextCtx.contextJson).toContain("vercel/next.js");
+  });
+
+  it("retries primary once on 503, fails over to Flash-Lite, trips circuit breaker, and cancels cleanly", async () => {
+    process.env.GEMINI_API_KEY = "AIza_test_dummy";
+    resetGeminiCircuitBreakers();
+
+    // 1. Primary 503 once -> retry succeeds on primary
+    let callCount = 0;
+    generateContentStreamMock.mockImplementation(async (req: { model: string }) => {
+      callCount += 1;
+      if (callCount === 1) {
+        throw Object.assign(new Error("503 Service Unavailable"), { status: 503 });
+      }
+      return {
+        async *[Symbol.asyncIterator]() {
+          yield { text: `Recovered on ${req.model}` };
+        },
+      };
+    });
+
+    const retrySuccess = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.2.0.1" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "What is the biggest risk?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(retrySuccess.status).toBe(200);
+    expect(retrySuccess.headers.get("x-pulse-model")).toBe(DEFAULT_GEMINI_MODEL);
+    expect(retrySuccess.headers.get("x-pulse-retries")).toBe("1");
+    expect(retrySuccess.headers.get("x-pulse-failovers")).toBe("0");
+    expect(await retrySuccess.text()).toContain(`Recovered on ${DEFAULT_GEMINI_MODEL}`);
+
+    // 2. Primary 503 twice -> fails over to secondary Flash-Lite model
+    generateContentStreamMock.mockReset();
+    generateContentStreamMock.mockImplementation(async (req: { model: string }) => {
+      if (req.model === DEFAULT_GEMINI_MODEL) {
+        throw Object.assign(new Error("503 Service Unavailable"), { status: 503 });
+      }
+      return {
+        async *[Symbol.asyncIterator]() {
+          yield { text: `Served by ${req.model}` };
+        },
+      };
+    });
+
+    const failoverRes = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.2.0.2" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "What is the biggest risk?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(failoverRes.status).toBe(200);
+    expect(failoverRes.headers.get("x-pulse-model")).toBe(DEFAULT_GEMINI_FALLBACK_MODEL);
+    expect(failoverRes.headers.get("x-pulse-retries")).toBe("1");
+    expect(failoverRes.headers.get("x-pulse-failovers")).toBe("1");
+    expect(await failoverRes.text()).toContain(`Served by ${DEFAULT_GEMINI_FALLBACK_MODEL}`);
+
+    // 3. After 2 failures on primary, 1 more failure opens the primary circuit breaker
+    // Next request skips primary completely (0 retries) and uses Flash-Lite directly
+    const secondFailover = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.2.0.3" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "What is the biggest risk?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(secondFailover.status).toBe(200);
+    expect(getGeminiCircuitState(DEFAULT_GEMINI_MODEL)?.consecutiveFailures).toBeGreaterThanOrEqual(3);
+
+    generateContentStreamMock.mockClear();
+    const circuitOpenRes = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.2.0.4" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "What is the biggest risk?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(circuitOpenRes.status).toBe(200);
+    expect(circuitOpenRes.headers.get("x-pulse-model")).toBe(DEFAULT_GEMINI_FALLBACK_MODEL);
+    expect(circuitOpenRes.headers.get("x-pulse-retries")).toBe("0");
+    expect(circuitOpenRes.headers.get("x-pulse-failovers")).toBe("1");
+    expect(generateContentStreamMock).toHaveBeenCalledTimes(1);
+
+    // 4. Both models return 503 -> returns 503 cleanly
+    resetGeminiCircuitBreakers();
+    generateContentStreamMock.mockRejectedValue(
+      Object.assign(new Error("503 Service Unavailable"), { status: 503 }),
+    );
+    const bothDownRes = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.2.0.5" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "What is the biggest risk?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(bothDownRes.status).toBe(503);
+
+    // 5. Cancellation during retry backoff aborts immediately without calling secondary
+    resetGeminiCircuitBreakers();
+    generateContentStreamMock.mockReset();
+    const abortController = new AbortController();
+    generateContentStreamMock.mockImplementation(async () => {
+      setTimeout(() => abortController.abort(), 10);
+      throw Object.assign(new Error("503 Service Unavailable"), { status: 503 });
+    });
+    const abortedDuringRetry = await assistantPost(
+      new Request("http://localhost/api/assistant", {
+        method: "POST",
+        signal: abortController.signal,
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.2.0.6" },
+        body: JSON.stringify({
+          repository: "vercel/next.js",
+          question: "What is the biggest risk?",
+          reportContext: JSON.stringify({ repository: "vercel/next.js", healthScore: 92 }),
+        }),
+      }),
+    );
+    expect(abortedDuringRetry.status).toBe(503);
+    expect(generateContentStreamMock).toHaveBeenCalledTimes(1);
   });
 });

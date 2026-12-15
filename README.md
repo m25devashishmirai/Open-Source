@@ -66,7 +66,8 @@ Open [http://localhost:3000](http://localhost:3000). By default Pulse analyzes `
 | `MEMORY_CACHE_MAX_ENTRIES` | No | Maximum bounded entries in the server-side in-memory LRU cache (default `120`). |
 | `GEMINI_API_KEY` | No | Optional server-only Google Gemini API key for Pulse AI external reasoning (`gemini-3.8-flash`). Never sent to the browser. |
 | `PULSE_AI_PROVIDER` | No | External AI provider identifier (default `gemini`). |
-| `PULSE_AI_MODEL` | No | Model ID for the configured external AI provider (default `gemini-3.8-flash`). |
+| `PULSE_AI_MODEL` | No | Primary model ID for the configured external AI provider (default `gemini-3.8-flash`). |
+| `PULSE_AI_FALLBACK_MODEL` | No | Secondary Flash-Lite failover model ID used when the primary model returns temporary `503` errors (default `gemini-3.5-flash-lite`). |
 
 Pulse runs completely database-free with zero database setup required. Unauthenticated public API requests work without configuration, subject to GitHub's lower anonymous rate limit. Never commit `.env.local`.
 

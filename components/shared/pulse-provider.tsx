@@ -729,7 +729,7 @@ export function PulseProvider({ children }: { children: React.ReactNode }) {
               result.errorKind === "timeout" ||
               result.errorKind === "rate_limited",
             result.verdict,
-            result.metrics.responseSource,
+            result.metrics.originalSource ?? result.metrics.responseSource,
           );
         }
       } finally {

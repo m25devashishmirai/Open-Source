@@ -3317,3 +3317,9 @@
   border: 1px solid var(--border);
   margin-left: auto;
 }
+
+.ai-source-badge.gemini {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+}
